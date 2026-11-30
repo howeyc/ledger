@@ -236,7 +236,7 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 	var accIndex int
 
 	for lp.scanner.Scan() {
-		trimmedLine := lp.scanner.Text()
+		trimmedLine := strings.TrimRightFunc(lp.scanner.Text(), unicode.IsSpace)
 
 		// handle comments
 		if commentIdx := strings.Index(trimmedLine, ";"); commentIdx >= 0 {
