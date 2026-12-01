@@ -44,6 +44,27 @@ var testCases = []testCase{
 		nil,
 	},
 	{
+		"trailing space after amount",
+		"1970/01/01 Payee\n\tExpense/test  40 \n\tAssets\n",
+		[]*Transaction{
+			{
+				Payee: "Payee",
+				Date:  time.Unix(0, 0).UTC(),
+				AccountChanges: []Account{
+					{
+						Name:    "Expense/test",
+						Balance: decimal.NewFromFloat(40.0),
+					},
+					{
+						Name:    "Assets",
+						Balance: decimal.NewFromFloat(-40.0),
+					},
+				},
+			},
+		},
+		nil,
+	},
+	{
 		"bad payee line",
 		`1970/01/01Payee
 	Expense/test  (123 * 3)
