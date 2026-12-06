@@ -65,6 +65,30 @@ var testCases = []testCase{
 		nil,
 	},
 	{
+		"expression balances against its rounded amount",
+		`1970/01/01 Payee
+	Expense/test  (3 * 4.10)
+	Assets  -12.30
+`,
+		[]*Transaction{
+			{
+				Payee: "Payee",
+				Date:  time.Unix(0, 0).UTC(),
+				AccountChanges: []Account{
+					{
+						Name:    "Expense/test",
+						Balance: decimal.NewFromFloat(12.30),
+					},
+					{
+						Name:    "Assets",
+						Balance: decimal.NewFromFloat(-12.30),
+					},
+				},
+			},
+		},
+		nil,
+	},
+	{
 		"bad payee line",
 		`1970/01/01Payee
 	Expense/test  (123 * 3)

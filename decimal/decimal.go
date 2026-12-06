@@ -14,6 +14,7 @@ package decimal
 
 import (
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -40,7 +41,7 @@ const parseMin = (-1 << 63) / scaleFactor
 // NewFromFloat converts a float64 to Decimal. Only 3 digits of precision after
 // the decimal point are preserved.
 func NewFromFloat(f float64) Decimal {
-	return Decimal(f * float64(scaleFactor))
+	return Decimal(math.Round(f * float64(scaleFactor)))
 }
 
 // NewFromInt converts a int64 to Decimal. Multiplies by 1000 to get into
