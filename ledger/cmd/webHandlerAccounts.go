@@ -81,11 +81,18 @@ func addTransactionPostHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	f, err := os.OpenFile(ledgerFilePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(ledgerFilePath, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
+	sep, err := transactionSeparator(f)
+	if err != nil {
+		f.Close()
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	f.WriteString(sep)
 	for _, t := range trans {
 		WriteTransaction(f, t, 80)
 	}
@@ -244,5 +251,31 @@ func accountHandler(w http.ResponseWriter, r *http.Request) {
 	err = t.Execute(w, pData)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
+	}
+}
+
+// transactionSeparator returns what has to be written to the end of f so
+// that a new transaction starts after a blank line. A hand-edited file
+// usually ends right after the last posting.
+func transactionSeparator(f *os.File) (string, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	n := min(fi.Size(), 2)
+	if n == 0 {
+		return "", nil
+	}
+	tail := make([]byte, n)
+	if _, err := f.ReadAt(tail, fi.Size()-n); err != nil {
+		return "", err
+	}
+	switch {
+	case string(tail) == "\n\n" || string(tail) == "\n":
+		return "", nil
+	case tail[n-1] == '\n':
+		return "\n", nil
+	default:
+		return "\n\n", nil
 	}
 }
