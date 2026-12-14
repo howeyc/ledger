@@ -513,6 +513,27 @@ account Assets
 		nil,
 	},
 	{
+		"account skip ends at a whitespace-only line",
+		"account Assets\n\tnote bambam\n \t \n1970/01/01 Payee\n\tExpense/test  123\n\tAssets\n",
+		[]*Transaction{
+			{
+				Payee: "Payee",
+				Date:  time.Unix(0, 0).UTC(),
+				AccountChanges: []Account{
+					{
+						Name:    "Expense/test",
+						Balance: decimal.NewFromFloat(123.0),
+					},
+					{
+						Name:    "Assets",
+						Balance: decimal.NewFromFloat(-123.0),
+					},
+				},
+			},
+		},
+		nil,
+	},
+	{
 		"multiple account skip",
 		`1970/01/01 Payee
 	Expense/test  123

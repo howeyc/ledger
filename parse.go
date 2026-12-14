@@ -194,7 +194,7 @@ func parseLedger(filename string, ledgerReader io.Reader, callback func(t []*Tra
 func (lp *parser) skipAccount() {
 	for lp.scanner.Scan() {
 		// Read until blank line (ignore all sub-directives)
-		if len(lp.scanner.Text()) == 0 {
+		if len(strings.TrimSpace(lp.scanner.Text())) == 0 {
 			return
 		}
 	}
