@@ -164,10 +164,31 @@ func formatChange(previous, current decimal.Decimal) string {
 	return change
 }
 
+// amountWidth returns the width of the column for amounts from smallest to largest.
+// It is 10, or more if an amount needs it: a cut amount reads as another amount.
+func amountWidth(smallest, largest decimal.Decimal) int {
+	return max(10, len(smallest.StringFixedBank()), len(largest.StringFixedBank()))
+}
+
 // printBalances prints out account balances, optionally with a column for the change from the previous balances.
 func printBalances(accountList, previousList []*ledger.Account, printChange, printZeroBalances bool, depth, columns int) {
-	// Calculate widths: 10 columns for balance, 10 for change if used, rest for accountname
-	minColumns := 12
+	overallBalance := decimal.Zero
+	var smallest, largest decimal.Decimal
+	shown := make([]*ledger.Account, 0, len(accountList))
+	for _, account := range accountList {
+		accDepth := strings.Count(account.Name, ":") + 1
+		if accDepth == 1 {
+			overallBalance = overallBalance.Add(account.Balance)
+		}
+		if (printZeroBalances || account.Balance.Sign() != 0) && (depth < 0 || accDepth <= depth) {
+			smallest, largest = min(smallest, account.Balance), max(largest, account.Balance)
+			shown = append(shown, account)
+		}
+	}
+	balWidth := amountWidth(min(smallest, overallBalance), max(largest, overallBalance))
+
+	// Calculate widths: at least 10 columns for balance, 10 for change if used, rest for accountname
+	minColumns := balWidth + 2
 	if printChange {
 		minColumns += changeWidth + 1
 	}
@@ -202,25 +223,18 @@ func printBalances(accountList, previousList []*ledger.Account, printChange, pri
 			colorReset.WriteStringFixed(buf, change, changeWidth, true)
 		}
 	}
-	overallBalance := decimal.Zero
-	for _, account := range accountList {
-		accDepth := strings.Count(account.Name, ":") + 1
-		if accDepth == 1 {
-			overallBalance = overallBalance.Add(account.Balance)
+	for _, account := range shown {
+		n := account.Balance.FixedBank(amtBuf[:])
+		outBalanceString := unsafe.String(unsafe.SliceData(amtBuf[n:]), 24-n)
+		amtColor := colorReset
+		if account.Balance.Sign() < 0 {
+			amtColor = colorNeg
 		}
-		if (printZeroBalances || account.Balance.Sign() != 0) && (depth < 0 || accDepth <= depth) {
-			n := account.Balance.FixedBank(amtBuf[:])
-			outBalanceString := unsafe.String(unsafe.SliceData(amtBuf[n:]), 24-n)
-			amtColor := colorReset
-			if account.Balance.Sign() < 0 {
-				amtColor = colorNeg
-			}
-			colorAccount.WriteStringFixed(buf, account.Name, accWidth, false)
-			buf.WriteString(" ")
-			amtColor.WriteStringFixed(buf, outBalanceString, 10, true)
-			writeChange(previousBalances[account.Name], account.Balance)
-			buf.WriteString(newLine)
-		}
+		colorAccount.WriteStringFixed(buf, account.Name, accWidth, false)
+		buf.WriteString(" ")
+		amtColor.WriteStringFixed(buf, outBalanceString, balWidth, true)
+		writeChange(previousBalances[account.Name], account.Balance)
+		buf.WriteString(newLine)
 	}
 	fmt.Fprintln(buf, strings.Repeat("-", columns))
 	n := overallBalance.FixedBank(amtBuf[:])
@@ -231,7 +245,7 @@ func printBalances(accountList, previousList []*ledger.Account, printChange, pri
 	}
 	colorAccount.WriteStringFixed(buf, "", accWidth, false)
 	buf.WriteString(" ")
-	amtColor.WriteStringFixed(buf, outBalanceString, 10, true)
+	amtColor.WriteStringFixed(buf, outBalanceString, balWidth, true)
 	writeChange(previousOverall, overallBalance)
 	buf.WriteString(newLine)
 	buf.Flush()
@@ -305,14 +319,37 @@ func PrintLedger(generalLedger []*ledger.Transaction, filterArr []string, column
 
 // PrintRegister prints each transaction that matches the given filters.
 func PrintRegister(generalLedger []*ledger.Transaction, filterArr []string, columns int) {
+	inFilter := func(name string) bool {
+		for _, filter := range filterArr {
+			if strings.Contains(name, filter) {
+				return true
+			}
+		}
+		return len(filterArr) == 0
+	}
+
+	var runningBalance, smallest, largest, smallestRunning, largestRunning decimal.Decimal
+	for _, trans := range generalLedger {
+		for _, accChange := range trans.AccountChanges {
+			if inFilter(accChange.Name) {
+				runningBalance = runningBalance.Add(accChange.Balance)
+				smallest, largest = min(smallest, accChange.Balance), max(largest, accChange.Balance)
+				smallestRunning, largestRunning = min(smallestRunning, runningBalance), max(largestRunning, runningBalance)
+			}
+		}
+	}
+	balWidth := amountWidth(smallest, largest)
+	runWidth := amountWidth(smallestRunning, largestRunning)
+
 	// Calculate widths for variable-length part of output
-	// 3 10-width columns (date, account-change, running-total)
+	// 10-width date and at least 10 for account-change and running-total
 	// 4 spaces
-	if columns < 35 {
-		columns = 35
+	fixedWidth := 10 + balWidth + runWidth + (4 * 1)
+	if columns < fixedWidth+1 {
+		columns = fixedWidth + 1
 		fmt.Fprintf(os.Stderr, "warning: `columns` too small, setting to %d\n", columns)
 	}
-	remainingWidth := columns - (10 * 3) - (4 * 1)
+	remainingWidth := columns - fixedWidth
 	col1width := remainingWidth / 3
 	col2width := remainingWidth - col1width
 
@@ -325,16 +362,10 @@ func PrintRegister(generalLedger []*ledger.Transaction, filterArr []string, colu
 	var dateBuf [10]byte
 
 	buf := bufio.NewWriter(os.Stdout)
-	runningBalance := decimal.Zero
+	runningBalance = decimal.Zero
 	for _, trans := range generalLedger {
 		for _, accChange := range trans.AccountChanges {
-			inFilter := len(filterArr) == 0
-			for _, filter := range filterArr {
-				if strings.Contains(accChange.Name, filter) {
-					inFilter = true
-				}
-			}
-			if inFilter {
+			if inFilter(accChange.Name) {
 				runningBalance = runningBalance.Add(accChange.Balance)
 
 				balamtColor := colorReset
@@ -355,11 +386,11 @@ func PrintRegister(generalLedger []*ledger.Transaction, filterArr []string, colu
 				buf.WriteString(" ")
 				n := accChange.Balance.FixedBank(amtBuf[:])
 				outBalanceString := unsafe.String(unsafe.SliceData(amtBuf[n:]), 24-n)
-				balamtColor.WriteStringFixed(buf, outBalanceString, 10, true)
+				balamtColor.WriteStringFixed(buf, outBalanceString, balWidth, true)
 				buf.WriteString(" ")
 				n = runningBalance.FixedBank(amtBuf[:])
 				outRunningBalanceString := unsafe.String(unsafe.SliceData(amtBuf[n:]), 24-n)
-				runamtColor.WriteStringFixed(buf, outRunningBalanceString, 10, true)
+				runamtColor.WriteStringFixed(buf, outRunningBalanceString, runWidth, true)
 				buf.WriteString(newLine)
 			}
 		}
