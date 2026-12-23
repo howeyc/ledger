@@ -239,8 +239,9 @@ func printBalances(accountList, previousList []*ledger.Account, printChange, pri
 
 // WriteTransaction writes a transaction formatted to fit in specified column width.
 func WriteTransaction(w io.StringWriter, trans *ledger.Transaction, columns int) {
-	if len(spaceStr) < columns {
-		spaceStr = strings.Repeat(" ", columns)
+	// At least the 4 spaces before an account name
+	if minSpaces := max(columns, 4); len(spaceStr) < minSpaces {
+		spaceStr = strings.Repeat(" ", minSpaces)
 	}
 
 	for _, c := range trans.Comments {
