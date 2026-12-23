@@ -136,12 +136,55 @@ func init() {
 // PrintBalances prints out account balances formatted to a window set to a width of columns.
 // Only shows accounts with names less than or equal to the given depth.
 func PrintBalances(accountList []*ledger.Account, printZeroBalances bool, depth, columns int) {
-	// Calculate widths: 10 columns for balance, rest for accountname
-	if columns < 12 {
-		columns = 12
+	printBalances(accountList, nil, false, printZeroBalances, depth, columns)
+}
+
+// changeWidth is the width of the change column of a balance report.
+const changeWidth = 10
+
+// formatChange returns the change from previous to current as a percentage of previous.
+//
+// The sign follows the size of the balance, so income going from -100 to -150 is
+// +50.0%. The result is empty if there is no meaningful percentage: previous is
+// zero, or the balance changed sign.
+func formatChange(previous, current decimal.Decimal) string {
+	if previous.IsZero() || previous.Sign() == -current.Sign() {
+		return ""
+	}
+	prev, _ := previous.Float64()
+	diff, _ := current.Sub(previous).Float64()
+
+	change := fmt.Sprintf("(%+.1f%%)", diff/prev*100)
+	if change == "(-0.0%)" {
+		return "(+0.0%)"
+	}
+	if len(change) > changeWidth {
+		return "(>+9999%)"
+	}
+	return change
+}
+
+// printBalances prints out account balances, optionally with a column for the change from the previous balances.
+func printBalances(accountList, previousList []*ledger.Account, printChange, printZeroBalances bool, depth, columns int) {
+	// Calculate widths: 10 columns for balance, 10 for change if used, rest for accountname
+	minColumns := 12
+	if printChange {
+		minColumns += changeWidth + 1
+	}
+	if columns < minColumns {
+		columns = minColumns
 		fmt.Fprintf(os.Stderr, "warning: `columns` too small, setting to %d\n", columns)
 	}
-	accWidth := columns - 11
+	accWidth := columns - minColumns + 1
+
+	previousOverall := decimal.Zero
+	previousBalances := make(map[string]decimal.Decimal, len(previousList))
+	for _, account := range previousList {
+		previousBalances[account.Name] = account.Balance
+		if !strings.Contains(account.Name, ":") {
+			previousOverall = previousOverall.Add(account.Balance)
+		}
+	}
 
 	colorNeg := fastcolor.FgRed
 	colorAccount := fastcolor.FgBlue
@@ -150,6 +193,15 @@ func PrintBalances(accountList []*ledger.Account, printZeroBalances bool, depth,
 	var amtBuf [24]byte
 
 	buf := bufio.NewWriter(os.Stdout)
+	writeChange := func(previous, current decimal.Decimal) {
+		if !printChange {
+			return
+		}
+		if change := formatChange(previous, current); change != "" {
+			buf.WriteString(" ")
+			colorReset.WriteStringFixed(buf, change, changeWidth, true)
+		}
+	}
 	overallBalance := decimal.Zero
 	for _, account := range accountList {
 		accDepth := strings.Count(account.Name, ":") + 1
@@ -166,6 +218,7 @@ func PrintBalances(accountList []*ledger.Account, printZeroBalances bool, depth,
 			colorAccount.WriteStringFixed(buf, account.Name, accWidth, false)
 			buf.WriteString(" ")
 			amtColor.WriteStringFixed(buf, outBalanceString, 10, true)
+			writeChange(previousBalances[account.Name], account.Balance)
 			buf.WriteString(newLine)
 		}
 	}
@@ -179,6 +232,7 @@ func PrintBalances(accountList []*ledger.Account, printZeroBalances bool, depth,
 	colorAccount.WriteStringFixed(buf, "", accWidth, false)
 	buf.WriteString(" ")
 	amtColor.WriteStringFixed(buf, outBalanceString, 10, true)
+	writeChange(previousOverall, overallBalance)
 	buf.WriteString(newLine)
 	buf.Flush()
 }
