@@ -44,6 +44,15 @@ func noColorIsSet() bool {
 	return os.Getenv("NO_COLOR") != ""
 }
 
+// writeSpaces writes n spaces, repeating spaceStr if n is longer.
+func writeSpaces(w io.StringWriter, n int) {
+	for n > len(spaceStr) {
+		w.WriteString(spaceStr)
+		n -= len(spaceStr)
+	}
+	w.WriteString(spaceStr[:n])
+}
+
 func (c Color) WriteStringFixed(w io.StringWriter, s string, width int, leftpad bool) {
 	if !NoColor {
 		w.WriteString("\x1b[")
@@ -55,11 +64,11 @@ func (c Color) WriteStringFixed(w io.StringWriter, s string, width int, leftpad 
 	spaces := width - l
 	if spaces > 0 {
 		if leftpad {
-			w.WriteString(spaceStr[:spaces])
+			writeSpaces(w, spaces)
 			w.WriteString(s)
 		} else {
 			w.WriteString(s)
-			w.WriteString(spaceStr[:spaces])
+			writeSpaces(w, spaces)
 		}
 	} else {
 		w.WriteString(s[:width])
