@@ -90,13 +90,19 @@ const importJournal = `2026/01/01 Opening
 // runImport runs the import command in its own process, as it can exit.
 func runImport(t *testing.T, csvData string, flags ...string) (stdout, stderr string, exitCode int) {
 	t.Helper()
+	return runImportFile(t, "bank.csv", csvData, flags...)
+}
+
+// runImportFile is runImport for a file of any format.
+func runImportFile(t *testing.T, fileName, fileData string, flags ...string) (stdout, stderr string, exitCode int) {
+	t.Helper()
 	dir := t.TempDir()
-	for name, data := range map[string]string{"a.ledger": importJournal, "bank.csv": csvData} {
+	for name, data := range map[string]string{"a.ledger": importJournal, fileName: fileData} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	args := append([]string{"-f", "a.ledger", "import", "Assets:Bank:Checking", "bank.csv"}, flags...)
+	args := append([]string{"-f", "a.ledger", "import", "Assets:Bank:Checking", fileName}, flags...)
 	cmd := exec.Command(os.Args[0], "-test.run=^Test_importCSVHelper$")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "LEDGER_TEST_IMPORT="+strings.Join(args, "\n"))
