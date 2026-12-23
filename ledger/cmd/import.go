@@ -4,8 +4,11 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"math"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -102,6 +105,38 @@ func findMatchingAccount(generalLedger []*ledger.Transaction, accountSubstring s
 	return matchingAccount, nil
 }
 
+// maxCSVProblems is how many unreadable rows are listed. With a wrong date
+// format it is all of them.
+const maxCSVProblems = 10
+
+// csvAmount matches a number with an optional currency sign, and a sign or
+// parentheses around it. Commas must separate groups of three digits, and a
+// single one needs a decimal point after it: "1,250" can also be 1.25.
+var csvAmount = regexp.MustCompile(`^([-+(]?) *\p{Sc}? *([-+(]?) *` +
+	`(\d+\.?\d*|\.\d+|\d{1,3}(?:,\d{3})+\.\d+|\d{1,3}(?:,\d{3}){2,}) *([-)]?)$`)
+
+var errCSVAmount = errors.New("invalid amount")
+
+// parseCSVAmount reads an amount as banks write them. Empty and "-" are zero.
+func parseCSVAmount(s string) (decimal.Decimal, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "-" {
+		return decimal.Zero, nil
+	}
+	m := csvAmount.FindStringSubmatch(s)
+	if m == nil {
+		return decimal.Zero, errCSVAmount
+	}
+	amount, err := decimal.NewFromString(strings.ReplaceAll(m[3], ",", ""))
+	switch m[1] + m[2] + m[4] {
+	case "", "+":
+		return amount, err
+	case "-", "()":
+		return amount.Neg(), err
+	}
+	return decimal.Zero, errCSVAmount
+}
+
 func importCSV(accountSubstring, csvFileName string) {
 	decScale := decimal.NewFromFloat(scaleFactor)
 
@@ -126,10 +161,20 @@ func importCSV(accountSubstring, csvFileName string) {
 
 	csvReader := csv.NewReader(csvFileReader)
 	csvReader.Comma, _ = utf8.DecodeRuneInString(fieldDelimiter)
-	csvRecords, cerr := csvReader.ReadAll()
-	if cerr != nil {
-		fmt.Println("CSV parse error:", cerr.Error())
-		return
+	var csvRecords [][]string
+	var csvLines []int // line in the file where each record starts
+	for {
+		record, cerr := csvReader.Read()
+		if cerr == io.EOF {
+			break
+		}
+		if cerr != nil {
+			fmt.Println("CSV parse error:", cerr.Error())
+			return
+		}
+		line, _ := csvReader.FieldPos(0)
+		csvRecords = append(csvRecords, record)
+		csvLines = append(csvLines, line)
 	}
 
 	classifier := trainClassifier(generalLedger, matchingAccount)
@@ -163,18 +208,26 @@ func importCSV(accountSubstring, csvFileName string) {
 
 	expenseAccount := ledger.Account{Name: "unknown:unknown", Balance: decimal.Zero}
 	csvAccount := ledger.Account{Name: matchingAccount, Balance: decimal.Zero}
-	for _, record := range csvRecords[1:] {
+	var transactions []*ledger.Transaction
+	var problems []string
+	for i, record := range csvRecords[1:] {
 		inputPayeeWords := strings.Fields(record[payeeColumn])
-		csvDate, _ := time.Parse(csvDateFormat, record[dateColumn])
+		csvDate, derr := time.Parse(csvDateFormat, record[dateColumn])
+		if derr != nil {
+			problems = append(problems, fmt.Sprintf("%s:%d: unable to read %s %q with date format %q",
+				csvFileName, csvLines[i+1], csvRecords[0][dateColumn], record[dateColumn], csvDateFormat))
+			continue
+		}
 		if allowMatching || !existingTransaction(generalLedger, csvDate, record[payeeColumn]) {
 			expenseAccount.Name = predictAccount(classifier, inputPayeeWords)
 
-			// Parse error, set to zero
-			if dec, derr := decimal.NewFromString(record[amountColumn]); derr != nil {
-				expenseAccount.Balance = decimal.Zero
-			} else {
-				expenseAccount.Balance = dec
+			amount, aerr := parseCSVAmount(record[amountColumn])
+			if aerr != nil {
+				problems = append(problems, fmt.Sprintf("%s:%d: unable to read %s %q",
+					csvFileName, csvLines[i+1], csvRecords[0][amountColumn], record[amountColumn]))
+				continue
 			}
+			expenseAccount.Balance = amount
 
 			// Negate amount if required
 			if negateAmount {
@@ -195,8 +248,20 @@ func importCSV(accountSubstring, csvFileName string) {
 			if commentColumn >= 0 && record[commentColumn] != "" {
 				trans.Comments = []string{";" + record[commentColumn]}
 			}
-			WriteTransaction(os.Stdout, trans, 80)
+			transactions = append(transactions, trans)
 		}
+	}
+
+	// All or nothing, a partial import is easy to miss
+	if len(problems) > 0 {
+		for _, problem := range problems[:min(len(problems), maxCSVProblems)] {
+			fmt.Fprintln(os.Stderr, problem)
+		}
+		log.Fatalf("nothing imported, unable to read %d of %d rows", len(problems), len(csvRecords)-1)
+	}
+
+	for _, trans := range transactions {
+		WriteTransaction(os.Stdout, trans, 80)
 	}
 }
 

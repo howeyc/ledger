@@ -210,7 +210,8 @@ Value field. Amount used in transaction, after modified by
 .Ar neg
 or
 .Ar scale
-if the options are specified.
+if the options are specified. The decimal separator has to be a point. Empty is
+zero. Nothing is imported if a value or date can not be read.
 .It note/comment
 Adds comments to the transaction if non-empty.
 .El
