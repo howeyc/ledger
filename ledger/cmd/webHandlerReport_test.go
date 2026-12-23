@@ -65,3 +65,91 @@ func TestLeaderboardAccounts(t *testing.T) {
 		})
 	}
 }
+
+func TestCalculatedAccountOtherAccount(t *testing.T) {
+	oldFile, oldConfig := ledgerFilePath, reportConfigData
+	defer func() { ledgerFilePath, reportConfigData = oldFile, oldConfig }()
+
+	// Income is 4000 in January, has no transactions in February, 6000 in
+	// March, and is paid and reversed in April. Rent is 3000 every month.
+	journal := `2020/01/05 Employer
+    Assets:Bank    4000
+    Income:Salary
+
+2020/01/10 Landlord
+    Expenses:Rent  3000
+    Assets:Bank
+
+2020/02/10 Landlord
+    Expenses:Rent  3000
+    Assets:Bank
+
+2020/03/05 Employer
+    Assets:Bank    6000
+    Income:Salary
+
+2020/03/10 Landlord
+    Expenses:Rent  3000
+    Assets:Bank
+
+2020/04/05 Employer
+    Assets:Bank    4000
+    Income:Salary
+
+2020/04/10 Landlord
+    Expenses:Rent  3000
+    Assets:Bank
+
+2020/04/20 Employer reversal
+    Assets:Bank    -4000
+    Income:Salary
+`
+	ledgerFilePath = filepath.Join(t.TempDir(), "test.ledger")
+	if err := os.WriteFile(ledgerFilePath, []byte(journal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		op   accountOp
+		want []string
+	}{
+		// 3000/4000, no income, 3000/6000, income nets to zero
+		{"divide", accountOp{Name: "Expenses", Operation: "/", SubAccount: "Income"},
+			[]string{"0.75", "0.00", "0.50", "0.00"}},
+		{"multiply", accountOp{Name: "Expenses", Operation: "*", SubAccount: "Income", MultiplicationFactor: 0.001},
+			[]string{"12000.00", "0.00", "18000.00", "0.00"}},
+		{"factor without other account", accountOp{Name: "Expenses", Operation: "*", MultiplicationFactor: 0.5},
+			[]string{"1500.00", "1500.00", "1500.00", "1500.00"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reportConfigData = reportConfigStruct{Reports: []reportConfig{{
+				Name: "test", Chart: "bar", DateRange: "all time", DateFreq: "Monthly",
+				CalculatedAccounts: []calculatedAccount{{Name: "Calc", AccountOperations: []accountOp{tc.op}}},
+			}}}
+
+			req := httptest.NewRequest("GET", "/report/test", http.NoBody)
+			req.SetPathValue("reportName", "test")
+			rec := httptest.NewRecorder()
+			reportHandler(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+
+			_, body, _ := strings.Cut(rec.Body.String(), `label: "Calc"`)
+			_, body, _ = strings.Cut(body, "data: [")
+			body, _, _ = strings.Cut(body, "]")
+			var got []string
+			for _, value := range strings.Split(body, ",") {
+				if value = strings.Trim(value, "\" \n"); value != "" {
+					got = append(got, value)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
