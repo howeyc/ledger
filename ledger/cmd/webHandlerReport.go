@@ -288,7 +288,7 @@ func reportHandler(w http.ResponseWriter, r *http.Request) {
 			cf, _ := values[idx].Balance.Float64()
 			values[idx].Percentage = int((cf / mf) * 100.0)
 			if values[idx].Percentage > 5 {
-				maxIdx = idx
+				maxIdx = idx + 1
 			}
 		}
 		values = values[:maxIdx]
