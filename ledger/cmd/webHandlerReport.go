@@ -84,6 +84,8 @@ func calcBalances(calcAccts []calculatedAccount, balances []*ledger.Account) (re
 					}
 					oval := decimal.One
 					if acctOp.SubAccount != "" {
+						// An account without transactions in the period has no balance entry
+						oval = decimal.Zero
 						for _, obal := range balances {
 							if acctOp.SubAccount == obal.Name {
 								oval = obal.Balance.Abs()
@@ -98,7 +100,11 @@ func calcBalances(calcAccts []calculatedAccount, balances []*ledger.Account) (re
 					case "*":
 						aval = fval.Mul(oval)
 					case "/":
-						aval = fval.Div(oval)
+						// No ratio without a divisor, show zero like any other missing value
+						aval = decimal.Zero
+						if !oval.IsZero() {
+							aval = fval.Div(oval)
+						}
 					}
 					accVals[calcAccount.Name] = aval
 				}
