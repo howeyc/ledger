@@ -130,13 +130,18 @@ func portfolioHandler(w http.ResponseWriter, r *http.Request) {
 		stotal.GainLossDay += si.GainLossDay
 		stotal.AnnualDividends += si.AnnualDividends
 	}
-	stotal.PriceChangePctDay = (stotal.GainLossDay / stotal.Cost) * 100.0
+	// Day change is relative to the previous close, which is zero until quotes are loaded
+	if prevValue := stotal.MarketValue - stotal.GainLossDay; prevValue != 0 {
+		stotal.PriceChangePctDay = (stotal.GainLossDay / prevValue) * 100.0
+	}
 	stotal.PriceChangePctOverall = (stotal.GainLossOverall / stotal.Cost) * 100.0
 	stotal.AnnualYield = (stotal.AnnualDividends / stotal.MarketValue) * 100
 	pData.Stocks = append(pData.Stocks, stotal)
 
 	for _, sectionInfo := range sectionTotals {
-		sectionInfo.PriceChangePctDay = (sectionInfo.GainLossDay / sectionInfo.Cost) * 100.0
+		if prevValue := sectionInfo.MarketValue - sectionInfo.GainLossDay; prevValue != 0 {
+			sectionInfo.PriceChangePctDay = (sectionInfo.GainLossDay / prevValue) * 100.0
+		}
 		sectionInfo.PriceChangePctOverall = (sectionInfo.GainLossOverall / sectionInfo.Cost) * 100.0
 
 		for i, si := range pData.Stocks {
