@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var showChange bool
+
 // balanceCmd represents the balance command
 var balanceCmd = &cobra.Command{
 	Aliases: []string{"bal"},
@@ -20,13 +22,17 @@ var balanceCmd = &cobra.Command{
 		if err != nil {
 			log.Fatalln(err)
 		}
+		if showChange && period == "" {
+			log.Fatalln("change requires a period")
+		}
 		if period == "" {
 			PrintBalances(ledger.GetBalances(generalLedger, args), showEmptyAccounts, transactionDepth, columnWidth)
 		} else {
 			lperiod := strToPeriod(period)
 			rtrans := ledger.TransactionsByPeriod(generalLedger, lperiod)
+			var balances, previous []*ledger.Account
 			for rIdx, rt := range rtrans {
-				balances := ledger.GetBalances(rt.Transactions, args)
+				previous, balances = balances, ledger.GetBalances(rt.Transactions, args)
 				if len(balances) < 1 {
 					continue
 				}
@@ -37,7 +43,7 @@ var balanceCmd = &cobra.Command{
 				}
 				fmt.Println(rt.Start.Format(transactionDateFormat), "-", rt.End.Format(transactionDateFormat))
 				fmt.Println(strings.Repeat("=", columnWidth))
-				PrintBalances(balances, showEmptyAccounts, transactionDepth, columnWidth)
+				printBalances(balances, previous, showChange, showEmptyAccounts, transactionDepth, columnWidth)
 			}
 		}
 	},
@@ -56,6 +62,7 @@ func init() {
 	balanceCmd.Flags().BoolVar(&columnWide, "wide", false, "Wide output (use terminal width).")
 
 	balanceCmd.Flags().StringVar(&period, "period", "", "Split output into periods (Monthly,Quarterly,SemiYearly,Yearly).")
+	balanceCmd.Flags().BoolVar(&showChange, "change", false, "Show percentage change from the previous period (requires period).")
 	balanceCmd.Flags().BoolVar(&showEmptyAccounts, "empty", false, "Show empty (zero balance) accounts.")
 	balanceCmd.Flags().IntVar(&transactionDepth, "depth", -1, "Depth of transaction output (balance).")
 }

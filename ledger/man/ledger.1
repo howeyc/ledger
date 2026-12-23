@@ -61,6 +61,13 @@ this command are:
 .Bl -tag -compact -width "--begin-date (b) YYYY-mm-dd "
 .It Fl \-begin-date ( Fl b ) Ar YYYY-mm-dd
 Begin date of transactions to include in processing.
+.It Fl \-change
+Show the percentage change of each balance from the previous period. Requires
+.Fl \-period .
+The sign follows the size of the balance: income going from -100 to -150 shows
++50.0%. Nothing is shown if the previous period has no balance to compare with,
+or if the balance changed between positive and negative. Increases of 10000% or
+more show as >+9999%.
 .It Fl \-columns Ar INT
 Width of output in characters.
 .It Fl \-depth Ar INT
