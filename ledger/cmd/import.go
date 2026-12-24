@@ -291,65 +291,73 @@ func importCamt(accountSubstring, camtFileName string) {
 
 	entries, err := camt.ParseCamt(fileReader)
 	if err != nil {
-		fmt.Println("CAMT parse error:", err.Error())
-		return
+		log.Fatalf("%s: unable to read statement: %s", camtFileName, err)
 	}
 
 	expenseAccount := ledger.Account{Name: "unknown:unknown", Balance: decimal.Zero}
 	camtAccount := ledger.Account{Name: matchingAccount, Balance: decimal.Zero}
+	var transactions []*ledger.Transaction
+	var problems []string
+	var notBooked int
 	for _, entry := range entries {
-		dateTime, err := time.Parse(time.RFC3339, entry.BookgDt.DtTm)
+		booked, err := entry.Booked()
 		if err != nil {
-			// Try another format if RFC3339 fails
-			dateTime, err = time.Parse("2006-01-02T15:04:05.999999-07:00", entry.BookgDt.DtTm)
-			if err != nil {
-				fmt.Println("CAMT parse error:", err.Error())
-			}
+			problems = append(problems, fmt.Sprintf("%s:%d: unable to read Sts %q", camtFileName, entry.Line, entry.Status()))
+			continue
+		}
+		if !booked {
+			notBooked++
+			continue
 		}
 
-		// Parse amount
-		amount, err := decimal.NewFromString(entry.Amt.Value)
+		dateTime, err := entry.Date()
 		if err != nil {
-			fmt.Println("CAMT parse error:", err.Error())
+			problems = append(problems, fmt.Sprintf("%s:%d: unable to read BookgDt %q",
+				camtFileName, entry.Line, entry.BookgDt.Dt+entry.BookgDt.DtTm))
+			continue
 		}
 
-		// Get reference and payee
-		reference := entry.BkTxCd.Prtry.Cd
-		payee := ""
-
-		// Extract payee from entry details if available
-		if entry.NtryDtls != nil && entry.NtryDtls.TxDtls.RltdPties.Cdtr != nil {
-			payee = entry.NtryDtls.TxDtls.RltdPties.Cdtr.Pty.Nm
-		} else {
-			// Use additional entry info as fallback
-			payee = entry.AddtlNtryInf
+		amount, err := entry.Amount()
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s:%d: %s", camtFileName, entry.Line, err))
+			continue
 		}
+
+		payee := entry.Payee()
 		inputPayeeWords := strings.Fields(payee)
 
 		expenseAccount.Name = predictAccount(classifier, inputPayeeWords)
-		expenseAccount.Balance = amount
 
-		// Determine if debit
-		isDebit := entry.CdtDbtInd == "DBIT"
-		if !isDebit {
-			expenseAccount.Balance = expenseAccount.Balance.Neg()
-		}
+		// The amount is the change of the account the statement is for
+		camtAccount.Balance = amount.Mul(decScale)
 
-		// Apply scale
-		expenseAccount.Balance = expenseAccount.Balance.Mul(decScale)
-
-		// Csv amount is the negative of the expense amount
-		camtAccount.Balance = expenseAccount.Balance.Neg()
+		// Expense side is the opposite of the account
+		expenseAccount.Balance = camtAccount.Balance.Neg()
 
 		// Create valid transaction for print in ledger format
 		trans := &ledger.Transaction{Date: dateTime, Payee: payee}
 		trans.AccountChanges = []ledger.Account{camtAccount, expenseAccount}
 
 		// Comment
-		if reference != "" {
+		if reference := entry.Reference(); reference != "" {
 			trans.Comments = []string{";" + reference}
 		}
+		transactions = append(transactions, trans)
+	}
+
+	// All or nothing, a partial import is easy to miss
+	if len(problems) > 0 {
+		for _, problem := range problems[:min(len(problems), maxCSVProblems)] {
+			fmt.Fprintln(os.Stderr, problem)
+		}
+		log.Fatalf("nothing imported, unable to read %d of %d entries", len(problems), len(entries))
+	}
+
+	for _, trans := range transactions {
 		WriteTransaction(os.Stdout, trans, 80)
+	}
+	if notBooked > 0 {
+		log.Printf("left out %d of %d entries that are not booked", notBooked, len(entries))
 	}
 }
 
