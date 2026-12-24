@@ -4,10 +4,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/howeyc/ledger"
+	"github.com/howeyc/ledger/decimal"
 	"github.com/howeyc/ledger/ledger/cmd/internal/fastcolor"
 )
 
@@ -90,5 +92,83 @@ func TestPrintLedgerNarrow(t *testing.T) {
 		if got != want {
 			t.Errorf("columns %d: got:\n%s\nwant:\n%s", columns, got, want)
 		}
+	}
+}
+
+func TestPrintLedgerThreeDecimals(t *testing.T) {
+	// 100/3 is 33.333, so 100 - 33.333 - 33.333 = 33.334 is left for the third.
+	// 10.125 + 10.125 = 20.25
+	const journal = `2026/01/05 Dinner
+    Assets:Owed:Ann    (100/3) ; Ann
+    Assets:Owed:Bob    (100/3)
+    Expenses:Dining
+    Liabilities:Visa   -100
+
+2026/01/06 Fund buy
+    Assets:Fund A      10.125
+    Assets:Fund B      10.125
+    Assets:Cash        -20.25
+
+2026/01/07 Fee
+    Expenses:Fees      0.0059
+    Assets:Cash
+`
+	want := "2026/01/05 Dinner\n" +
+		"    Assets:Owed:Ann   33.333 ; Ann\n" +
+		"    Assets:Owed:Bob   33.333\n" +
+		"    Expenses:Dining   33.334\n" +
+		"    Liabilities:Visa -100.00\n\n" +
+		"2026/01/06 Fund buy\n" +
+		"    Assets:Cash       -20.25\n" +
+		"    Assets:Fund A     10.125\n" +
+		"    Assets:Fund B     10.125\n\n" +
+		"2026/01/07 Fee\n" +
+		"    Assets:Cash       -0.005\n" +
+		"    Expenses:Fees      0.005\n\n"
+	printLedger := func(trans []*ledger.Transaction) { PrintLedger(trans, nil, 28) }
+	got := reportOutput(t, journal, false, printLedger)
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if again := reportOutput(t, got, false, printLedger); again != want {
+		t.Errorf("printed again, got:\n%s\nwant:\n%s", again, want)
+	}
+}
+
+func TestWriteTransactionReadBack(t *testing.T) {
+	files, err := filepath.Glob("../../testdata/*.dat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, "../book/src/ledger.dat")
+	read := 0
+	for _, file := range files {
+		trans, err := ledger.ParseLedgerFile(file)
+		if err != nil {
+			continue // broken on purpose
+		}
+		read++
+		// As in the file, and with amounts that need the third decimal
+		for _, third := range []decimal.Decimal{0, 3} {
+			for _, tr := range trans {
+				tr.AccountChanges[0].Balance += third
+				tr.AccountChanges[1].Balance -= third
+			}
+			var sb strings.Builder
+			for _, tr := range trans {
+				WriteTransaction(&sb, tr, 80)
+			}
+			got, err := ledger.ParseLedger(strings.NewReader(sb.String()))
+			if err != nil {
+				t.Errorf("%s: %v", file, err)
+				continue
+			}
+			if !reflect.DeepEqual(got, trans) {
+				t.Errorf("%s: transactions differ after reading them back:\n%s", file, sb.String())
+			}
+		}
+	}
+	if read < 6 {
+		t.Errorf("only %d of %d files could be read", read, len(files))
 	}
 }
