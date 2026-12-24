@@ -379,33 +379,27 @@ func importQFX(accountSubstring, qfxFileName string) {
 
 	entries, err := qfx.ParseQFX(fileReader)
 	if err != nil {
-		fmt.Println("QFX parse error:", err.Error())
-		return
+		log.Fatalf("%s: unable to read statement: %s", qfxFileName, err)
 	}
 
 	expenseAccount := ledger.Account{Name: "unknown:unknown", Balance: decimal.Zero}
 	qfxAccount := ledger.Account{Name: matchingAccount, Balance: decimal.Zero}
+	var transactions []*ledger.Transaction
+	var problems []string
 	for _, entry := range entries {
-		// QFX DTPOSTED is typically YYYYMMDDHHMMSS.XXX; we only care about the date.
-		// Take the first 8 characters as YYYYMMDD.
-		dateStr := entry.DtPosted
-		if len(dateStr) >= 8 {
-			dateStr = dateStr[:8]
-		}
-		dateTime, err := time.Parse("20060102", dateStr)
+		dateTime, err := entry.Date()
 		if err != nil {
-			fmt.Println("QFX date parse error:", err.Error())
+			problems = append(problems, fmt.Sprintf("%s:%d: unable to read DTPOSTED %q", qfxFileName, entry.Line, entry.DtPosted))
 			continue
 		}
 
-		// Parse amount
-		amount, err := decimal.NewFromString(entry.TrnAmt)
+		amount, err := entry.Amount()
 		if err != nil {
-			fmt.Println("QFX amount parse error:", err.Error())
+			problems = append(problems, fmt.Sprintf("%s:%d: unable to read TRNAMT %q", qfxFileName, entry.Line, entry.TrnAmt))
 			continue
 		}
 
-		payee := entry.Memo
+		payee := entry.Payee()
 		inputPayeeWords := strings.Fields(payee)
 
 		expenseAccount.Name = predictAccount(classifier, inputPayeeWords)
@@ -424,6 +418,18 @@ func importQFX(accountSubstring, qfxFileName string) {
 		if entry.FitID != "" {
 			trans.Comments = []string{";" + entry.FitID}
 		}
+		transactions = append(transactions, trans)
+	}
+
+	// All or nothing, a partial import is easy to miss
+	if len(problems) > 0 {
+		for _, problem := range problems[:min(len(problems), maxCSVProblems)] {
+			fmt.Fprintln(os.Stderr, problem)
+		}
+		log.Fatalf("nothing imported, unable to read %d of %d transactions", len(problems), len(entries))
+	}
+
+	for _, trans := range transactions {
 		WriteTransaction(os.Stdout, trans, 80)
 	}
 }
