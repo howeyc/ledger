@@ -286,31 +286,6 @@ func (d Decimal) FixedBank(buf []byte) (n int) {
 	return w
 }
 
-// FixedExact writes a fixed-point string with 2 digits after the decimal
-// point, or 3 if the third one is not zero, to the passed in byte array.
-// Nothing is rounded, so NewFromString returns d again.
-func (d Decimal) FixedExact(buf []byte) (n int) {
-	if d%10 == 0 {
-		return d.FixedBank(buf)
-	}
-
-	u := uint64(d)
-	neg := d < 0
-	if neg {
-		u = -u
-	}
-
-	w, u := fmtFrac(buf, u, precision)
-	w = fmtInt(buf[:w], u)
-
-	if neg {
-		w--
-		buf[w] = '-'
-	}
-
-	return w
-}
-
 // StringTruncate returns the whole-number (Int) part of d.
 //
 // Example:

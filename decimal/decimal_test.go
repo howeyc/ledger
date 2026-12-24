@@ -144,24 +144,6 @@ func TestDecimal(t *testing.T) {
 	}
 }
 
-func TestFixedExact(t *testing.T) {
-	// 2 digits, a third one only if it is not zero, and never rounded
-	for _, want := range []string{
-		"0.00", "5.00", "-5.00", "0.05", "0.10", "-12.30", "1234567.89",
-		"0.001", "-0.001", "-0.005", "10.125", "10.135", "33.333", "-66.666", "9.999", "-1000.001",
-	} {
-		d, err := NewFromString(want)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var buf [24]byte
-		n := d.FixedExact(buf[:])
-		if got := string(buf[n:]); got != want {
-			t.Errorf("got %s, want %s", got, want)
-		}
-	}
-}
-
 func TestFloat(t *testing.T) {
 	d := NewFromFloat(5.56)
 	f := float64(5.56)

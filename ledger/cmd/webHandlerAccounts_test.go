@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -46,51 +47,140 @@ func TestAddTransactionAfterLastPosting(t *testing.T) {
 	}
 }
 
-func TestAddTransactionThreeDecimals(t *testing.T) {
-	ledgerFile := filepath.Join(t.TempDir(), "test.ledger")
-	journal := "2026/03/01 Rent\n    Expenses:Rent    500.00\n    Assets:Bank\n\n"
-	if err := os.WriteFile(ledgerFile, []byte(journal), 0600); err != nil {
-		t.Fatal(err)
-	}
+func TestAddTransactionInCents(t *testing.T) {
+	const journal = "2026/03/01 Rent\n    Expenses:Rent    500.00\n    Assets:Bank\n\n"
+	const refused = "amounts rounded to two decimals add up to"
 
 	oldFile := ledgerFilePath
 	defer func() { ledgerFilePath = oldFile }()
-	ledgerFilePath = ledgerFile
 
-	form := url.Values{
-		"transactionDate":     {"2026-03-05"},
-		"transactionPayee":    {"Dinner"},
-		"transactionAccount1": {"Expenses:Dining"},
-		"transactionAmount1":  {"(100/3)"},
-		"transactionAccount2": {"Assets:Owed:Ann"},
-		"transactionAmount2":  {"(100/3)"},
-		"transactionAccount3": {"Liabilities:Visa"},
-	}
-	req := httptest.NewRequest("POST", "/addtrans", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	addTransactionPostHandler(rec, req)
-	if rec.Code != 200 {
-		t.Errorf("status %d: %s", rec.Code, rec.Body.String())
-	}
+	for _, tc := range []struct {
+		name string
+		form []string // account and amount in turn
+		want string   // postings as written, sorted by account
+		err  string
+	}{
+		{
+			// 100/3 is 33.333, and 33.33 + 33.33 = 66.66
+			name: "rest goes to the empty account",
+			form: []string{"Expenses:Dining", "(100/3)", "Owed:Ann", "(100/3)", "Visa", ""},
+			want: "Expenses:Dining 33.33\nOwed:Ann 33.33\nVisa -66.66\n",
+		},
+		{
+			name: "negative amounts",
+			form: []string{"Visa", "", "Income:A", "-33.333", "Income:B", "-33.333"},
+			want: "Income:A -33.33\nIncome:B -33.33\nVisa 66.66\n",
+		},
+		{
+			// 10.03 + 0.02 = 10.05, but the exact sum 10.045 is rounded to 10.04
+			name: "rest of the rounded amounts",
+			form: []string{"Dining", "10.027", "Tips", "0.018", "Visa", ""},
+			want: "Dining 10.03\nTips 0.02\nVisa -10.05\n",
+		},
+		{
+			name: "same account with and without an amount",
+			form: []string{"Bank", "10.125", "Bank", "10.125", "Bank", ""},
+			want: "Bank 10.12\nBank 10.12\nBank -20.24\n",
+		},
+		{
+			name: "comments",
+			form: []string{"Dining", "(100/3) ; me", "Owed:Ann", "(100/3) ; Ann", "Visa", "; card"},
+			want: "Dining 33.33 ; me\nOwed:Ann 33.33 ; Ann\nVisa -66.66 ; card\n",
+		},
+		{
+			// A zero is an empty amount to the parser
+			name: "zero as amount",
+			form: []string{"Dining", "(100/3)", "Owed:Ann", "(100/3)", "Visa", "0"},
+			want: "Dining 33.33\nOwed:Ann 33.33\nVisa -66.66\n",
+		},
+		{
+			name: "one amount with a third decimal",
+			form: []string{"Dining", "10.125", "Visa", ""},
+			want: "Dining 10.12\nVisa -10.12\n",
+		},
+		{
+			name: "below half a cent",
+			form: []string{"Fees", "0.004", "Fees:Other", "0.004", "Visa", ""},
+			want: "Fees 0.00\nFees:Other 0.00\nVisa 0.00\n",
+		},
+		{
+			// 10.12 + 10.12 - 20.25 = -0.01
+			name: "empty account although the amounts balance",
+			form: []string{"Fund A", "10.125", "Fund B", "10.125", "Cash", "-20.25", "Fees", ""},
+			want: "Cash -20.25\nFees 0.01\nFund A 10.12\nFund B 10.12\n",
+		},
+		{
+			name: "all filled in and equal in cents",
+			form: []string{"Fund A", "10.126", "Cash", "-10.126"},
+			want: "Cash -10.13\nFund A 10.13\n",
+		},
+		{
+			name: "all filled in",
+			form: []string{"Fund A", "10.125", "Fund B", "10.125", "Cash", "-20.25"},
+			err:  refused + " -0.01",
+		},
+		{
+			// 10.00 + 0.00 - 10.01. Read back, the 0.00 would become 0.01.
+			name: "all filled in with an amount below half a cent",
+			form: []string{"Fund A", "10.004", "Fees", "0.003", "Cash", "-10.007"},
+			err:  refused + " -0.01",
+		},
+		{
+			name: "two empty accounts",
+			form: []string{"Fund A", "10.125", "Fund B", "10.125", "Cash", "-20.25", "Fees", "", "Tax", ""},
+			err:  refused + " -0.01",
+		},
+		{
+			// Written as "4.00 ; a", which is read as an account
+			name: "amounts without an account",
+			form: []string{"", "(2 + 2) ; a", "", "(2 + 2) ; b", "Cash", ""},
+			err:  "more than one account empty",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ledgerFilePath = filepath.Join(t.TempDir(), "test.ledger")
+			if err := os.WriteFile(ledgerFilePath, []byte(journal), 0600); err != nil {
+				t.Fatal(err)
+			}
 
-	// 33.333 + 33.333 = 66.666
-	sp := func(n int) string { return strings.Repeat(" ", n) }
-	want := journal + "2026/03/05 Dinner\n" +
-		"    Assets:Owed:Ann" + sp(55) + "33.333\n" +
-		"    Expenses:Dining" + sp(55) + "33.333\n" +
-		"    Liabilities:Visa" + sp(53) + "-66.666\n\n"
-	got, err := os.ReadFile(ledgerFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
+			form := url.Values{"transactionDate": {"2026-03-05"}, "transactionPayee": {"Dinner"}}
+			for i := 0; i < len(tc.form); i += 2 {
+				form.Set(fmt.Sprintf("transactionAccount%d", i/2+1), tc.form[i])
+				form.Set(fmt.Sprintf("transactionAmount%d", i/2+1), tc.form[i+1])
+			}
+			req := httptest.NewRequest("POST", "/addtrans", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rec := httptest.NewRecorder()
+			addTransactionPostHandler(rec, req)
 
-	rec = httptest.NewRecorder()
-	accountsHandler(rec, httptest.NewRequest("GET", "/accounts", nil))
-	if rec.Code != 200 {
-		t.Errorf("accounts page: status %d: %s", rec.Code, rec.Body.String())
+			written, err := os.ReadFile(ledgerFilePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.err != "" {
+				if rec.Code != 500 || !strings.Contains(rec.Body.String(), tc.err) {
+					t.Errorf("status %d: %s", rec.Code, rec.Body.String())
+				}
+				if string(written) != journal {
+					t.Errorf("file changed:\n%s", written)
+				}
+				return
+			}
+
+			if rec.Code != 200 {
+				t.Errorf("status %d: %s", rec.Code, rec.Body.String())
+			}
+			added, ok := strings.CutPrefix(string(written), journal+"2026/03/05 Dinner\n")
+			if !ok {
+				t.Fatalf("got:\n%s", written)
+			}
+			var got strings.Builder
+			for line := range strings.Lines(strings.TrimSuffix(added, "\n")) {
+				got.WriteString(strings.Join(strings.Fields(line), " ") + "\n")
+			}
+			if got.String() != tc.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got.String(), tc.want)
+			}
+		})
 	}
 }
