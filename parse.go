@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -224,6 +225,25 @@ func (lp *parser) parseDate(dateString string) (transDate time.Time, err error) 
 	return
 }
 
+// maxAmount is the limit for the whole part of an amount, the same as for a plain number.
+const maxAmount = math.MaxInt64 / 1000
+
+// evaluateAmount calculates an amount written as an expression in parentheses.
+func evaluateAmount(expr string) (decimal.Decimal, error) {
+	inner, closed := strings.CutSuffix(strings.TrimPrefix(expr, "("), ")")
+	if !closed {
+		return decimal.Zero, fmt.Errorf("unable to evaluate amount %q: expression does not end with a parenthesis", expr)
+	}
+	f, err := compute.Evaluate(inner)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("unable to evaluate amount %q: %w", expr, err)
+	}
+	if math.IsNaN(f) || math.Abs(f) >= maxAmount {
+		return decimal.Zero, fmt.Errorf("unable to evaluate amount %q: result out of range", expr)
+	}
+	return decimal.NewFromFloat(f), nil
+}
+
 func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string) (trans *Transaction, err error) {
 	transDate, derr := lp.parseDate(dateString)
 	if derr != nil {
@@ -234,6 +254,7 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 	var numEmpty int
 	var emptyAccIndex int
 	var accIndex int
+	var amountErr error
 
 	for lp.scanner.Scan() {
 		trimmedLine := strings.TrimRightFunc(lp.scanner.Text(), unicode.IsSpace)
@@ -264,10 +285,19 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 				lp.postings[lp.cpIdx+accIndex].Balance = decbal
 				empty = false
 			} else if iParen := strings.Index(trimmedLine, "("); iParen >= 0 {
-				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine[:iParen])
-				f, _ := compute.Evaluate(trimmedLine[iParen+1 : len(trimmedLine)-1])
-				lp.postings[lp.cpIdx+accIndex].Balance = decimal.NewFromFloat(f)
-				empty = false
+				expr := trimmedLine[iParen:]
+				if decbal, derr := evaluateAmount(expr); derr == nil {
+					lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine[:iParen])
+					lp.postings[lp.cpIdx+accIndex].Balance = decbal
+					empty = false
+				} else if strings.ContainsAny(expr, "0123456789") {
+					if amountErr == nil {
+						amountErr = derr
+					}
+				} else {
+					// parentheses without a number belong to the account name
+					lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine)
+				}
 			} else {
 				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine)
 			}
@@ -281,6 +311,10 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 		}
 		transBal = transBal.Add(lp.postings[lp.cpIdx+accIndex].Balance)
 		accIndex++
+	}
+
+	if amountErr != nil {
+		return nil, amountErr
 	}
 
 	if accIndex < 2 {
