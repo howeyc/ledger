@@ -277,7 +277,7 @@ func reportHandler(w http.ResponseWriter, r *http.Request) {
 
 		for _, account := range reportSummaryAccounts {
 			accName := account.Name
-			value := account.Balance
+			value := account.Balance.Abs()
 			values = append(values, lbAccount{Name: accName, Balance: value})
 
 			if maxValue.Cmp(value) < 0 {
