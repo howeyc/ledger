@@ -252,6 +252,8 @@ func printBalances(accountList, previousList []*ledger.Account, printChange, pri
 }
 
 // WriteTransaction writes a transaction formatted to fit in specified column width.
+//
+// Amounts are not rounded: the output has to balance when it is read as a ledger file.
 func WriteTransaction(w io.StringWriter, trans *ledger.Transaction, columns int) {
 	// At least the 4 spaces before an account name
 	if minSpaces := max(columns, 4); len(spaceStr) < minSpaces {
@@ -283,7 +285,7 @@ func WriteTransaction(w io.StringWriter, trans *ledger.Transaction, columns int)
 	}
 	w.WriteString(newLine)
 	for _, accChange := range trans.AccountChanges {
-		n := accChange.Balance.FixedBank(amtBuf[:])
+		n := accChange.Balance.Exact(amtBuf[:])
 		outBalanceString := unsafe.String(unsafe.SliceData(amtBuf[n:]), 24-n)
 		spaceCount := max(columns-4-utf8.RuneCountInString(accChange.Name)-utf8.RuneCountInString(outBalanceString), 1)
 		w.WriteString(spaceStr[:4])

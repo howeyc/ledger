@@ -117,8 +117,8 @@ func addTransactionPostHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Transaction added!")
 }
 
-// balanceInCents makes sure that the transactions parsed from form still
-// balance when their amounts are written with two decimals. What is left over
+// balanceInCents rounds the amounts of the transactions parsed from form to two
+// decimals, and makes sure that they still balance. What is left over
 // after rounding goes to the account without an amount. If there is none, it
 // returns an error.
 func balanceInCents(trans []*ledger.Transaction, form string) error {
@@ -128,6 +128,7 @@ func balanceInCents(trans []*ledger.Transaction, form string) error {
 			rest = rest.Sub(roundToCents(acc.Balance))
 		}
 		if rest.IsZero() {
+			roundAmounts(t)
 			continue
 		}
 
@@ -145,13 +146,20 @@ func balanceInCents(trans []*ledger.Transaction, form string) error {
 		if empty < 0 {
 			return fmt.Errorf("unable to balance transaction: amounts rounded to two decimals add up to %s, not zero", rest.Neg().StringFixedBank())
 		}
+		roundAmounts(t)
 		acc := &t.AccountChanges[empty]
-		acc.Balance = roundToCents(acc.Balance).Add(rest)
+		acc.Balance = acc.Balance.Add(rest)
 	}
 	return nil
 }
 
-// roundToCents rounds d the way WriteTransaction prints it.
+func roundAmounts(t *ledger.Transaction) {
+	for i := range t.AccountChanges {
+		t.AccountChanges[i].Balance = roundToCents(t.AccountChanges[i].Balance)
+	}
+}
+
+// roundToCents rounds d the way the reports print it.
 func roundToCents(d decimal.Decimal) decimal.Decimal {
 	r, _ := decimal.NewFromString(d.StringFixedBank())
 	return r

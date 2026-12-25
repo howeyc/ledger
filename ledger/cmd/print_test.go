@@ -92,3 +92,30 @@ func TestPrintLedgerNarrow(t *testing.T) {
 		}
 	}
 }
+
+// The output of print and equity has to be a valid ledger file with the same amounts.
+func TestWriteTransactionKeepsAmounts(t *testing.T) {
+	trans, err := ledger.ParseLedger(strings.NewReader("2024/01/05 Dinner\n" +
+		"    Expenses:Dining    (100/3)\n" +
+		"    Owed:Ann           (100/3)\n" +
+		"    Owed:Ben           0.007\n" +
+		"    Assets:Cash\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	WriteTransaction(&out, trans[0], 30)
+
+	want := "2024/01/05 Dinner\n" +
+		"    Assets:Cash        -66.673\n" +
+		"    Expenses:Dining     33.333\n" +
+		"    Owed:Ann            33.333\n" +
+		"    Owed:Ben             0.007\n\n"
+	if out.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
+	}
+	if _, err := ledger.ParseLedger(strings.NewReader(out.String())); err != nil {
+		t.Errorf("unable to read the output: %v", err)
+	}
+}

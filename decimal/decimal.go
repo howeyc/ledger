@@ -286,6 +286,29 @@ func (d Decimal) FixedBank(buf []byte) (n int) {
 	return w
 }
 
+// Exact writes a fixed-point string to the end of the passed in byte array,
+// with 2 digits after the decimal point, or 3 if the third one is not zero.
+//
+// Unlike FixedBank it never rounds, so amounts that add up to zero still do so
+// when they are read back.
+func (d Decimal) Exact(buf []byte) (n int) {
+	if d%10 == 0 {
+		return d.FixedBank(buf)
+	}
+
+	u := uint64(d)
+	if d < 0 {
+		u = -u
+	}
+	n, u = fmtFrac(buf, u, precision)
+	n = fmtInt(buf[:n], u)
+	if d < 0 {
+		n--
+		buf[n] = '-'
+	}
+	return n
+}
+
 // StringTruncate returns the whole-number (Int) part of d.
 //
 // Example:
