@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -747,6 +748,74 @@ func TestParseLedgerAsyncBalanceAfterError(t *testing.T) {
 	}
 	if got := trans[0].AccountChanges[1].Balance; got.Cmp(decimal.NewFromInt(-3)) != 0 {
 		t.Errorf("expected -3.00, got %s", got.StringFixedBank())
+	}
+}
+
+func TestParseLedgerAmountExpression(t *testing.T) {
+	tests := []struct {
+		posting string
+		name    string
+		balance string
+		err     string
+	}{
+		{"Expenses:Food  (2 * (3 + 4))", "Expenses:Food", "14.00", ""},
+		{"Expenses:Food  (100/3) ; split", "Expenses:Food", "33.33", ""},
+		{"Expenses:Food  (5 - 5)", "Expenses:Food", "0.00", ""},
+		{"Expenses:Food (weekly)", "Expenses:Food (weekly)", "-7.00", ""},
+		{"Expenses:Food (weekly)  5", "Expenses:Food (weekly)", "5.00", ""},
+		{"Expenses:Food (", "Expenses:Food (", "-7.00", ""},
+		{"Expenses:Food  (5 +)", "", "", `unable to evaluate amount "(5 +)"`},
+		{"Expenses:Food  (2x3)", "", "", `unable to evaluate amount "(2x3)"`},
+		{"Expenses:Food  (1 + 2) USD", "", "", `unable to evaluate amount "(1 + 2) USD"`},
+		{"Expenses:Food  (5 / 0)", "", "", `unable to evaluate amount "(5 / 0)": result out of range`},
+		{"Expenses:Food  (0 / 0)", "", "", `unable to evaluate amount "(0 / 0)": result out of range`},
+		{"Expenses:Food  (10 ^ 16)", "", "", `unable to evaluate amount "(10 ^ 16)": result out of range`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.posting, func(t *testing.T) {
+			other := "Assets:Cash"
+			if tc.balance == "-7.00" {
+				other = "Assets:Cash  7"
+			}
+			trans, err := ParseLedger(strings.NewReader("1970/01/01 Payee\n\t" + tc.posting + "\n\t" + other + "\n"))
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("expected error with %q, got %v", tc.err, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := trans[0].AccountChanges[0]
+			if got.Name != tc.name || got.Balance.StringFixedBank() != tc.balance {
+				t.Errorf("expected %q %s, got %q %s", tc.name, tc.balance, got.Name, got.Balance.StringFixedBank())
+			}
+		})
+	}
+}
+
+func TestParseLedgerAsyncAfterExpressionError(t *testing.T) {
+	tc, ec := ParseLedgerAsync(strings.NewReader("1970/01/01 A\n\tExpenses  (5 +)\n\tAssets\n\n1970/01/02 B\n\tExpenses  3\n\tAssets\n"))
+
+	var errs []error
+	done := make(chan struct{})
+	go func() {
+		for e := range ec {
+			if e != nil {
+				errs = append(errs, e)
+			}
+		}
+		close(done)
+	}()
+	var trans []*Transaction
+	for tr := range tc {
+		trans = append(trans, tr)
+	}
+	<-done
+
+	if len(errs) != 1 || len(trans) != 1 || trans[0].Payee != "B" {
+		t.Errorf("expected one error and the second transaction, got %v and %v", errs, trans)
 	}
 }
 
