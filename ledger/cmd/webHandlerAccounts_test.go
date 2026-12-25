@@ -88,10 +88,10 @@ func TestAddTransactionInCents(t *testing.T) {
 			want: "Dining 33.33 ; me\nOwed:Ann 33.33 ; Ann\nVisa -66.66 ; card\n",
 		},
 		{
-			// A zero is an empty amount to the parser
+			// A zero is an amount, not an empty account
 			name: "zero as amount",
 			form: []string{"Dining", "(100/3)", "Owed:Ann", "(100/3)", "Visa", "0"},
-			want: "Dining 33.33\nOwed:Ann 33.33\nVisa -66.66\n",
+			err:  "no empty account to place extra balance",
 		},
 		{
 			name: "one amount with a third decimal",
@@ -120,7 +120,7 @@ func TestAddTransactionInCents(t *testing.T) {
 			err:  refused + " -0.01",
 		},
 		{
-			// 10.00 + 0.00 - 10.01. Read back, the 0.00 would become 0.01.
+			// 10.00 + 0.00 - 10.01
 			name: "all filled in with an amount below half a cent",
 			form: []string{"Fund A", "10.004", "Fees", "0.003", "Cash", "-10.007"},
 			err:  refused + " -0.01",
