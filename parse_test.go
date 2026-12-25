@@ -579,6 +579,88 @@ account Assets
 		},
 		nil,
 	},
+	{
+		"zero before omitted amount",
+		`1970/01/01 Payee
+	Expense/test  123
+	Expense/tip   0.00
+	Assets
+`,
+		[]*Transaction{
+			{
+				Payee: "Payee",
+				Date:  time.Unix(0, 0).UTC(),
+				AccountChanges: []Account{
+					{
+						Name:    "Expense/test",
+						Balance: decimal.NewFromFloat(123),
+					},
+					{
+						Name:    "Expense/tip",
+						Balance: decimal.NewFromFloat(0),
+					},
+					{
+						Name:    "Assets",
+						Balance: decimal.NewFromFloat(-123),
+					},
+				},
+			},
+		},
+		nil,
+	},
+	{
+		"omitted amount before zero",
+		`1970/01/01 Payee
+	Assets
+	Expense/test  123
+	Expense/tip   (5 - 5)
+`,
+		[]*Transaction{
+			{
+				Payee: "Payee",
+				Date:  time.Unix(0, 0).UTC(),
+				AccountChanges: []Account{
+					{
+						Name:    "Assets",
+						Balance: decimal.NewFromFloat(-123),
+					},
+					{
+						Name:    "Expense/test",
+						Balance: decimal.NewFromFloat(123),
+					},
+					{
+						Name:    "Expense/tip",
+						Balance: decimal.NewFromFloat(0),
+					},
+				},
+			},
+		},
+		nil,
+	},
+	{
+		"zero without omitted amount",
+		`1970/01/01 Payee
+	Expense/test  123
+	Assets        0
+`,
+		[]*Transaction{
+			{
+				Payee: "Payee",
+				Date:  time.Unix(0, 0).UTC(),
+				AccountChanges: []Account{
+					{
+						Name:    "Expense/test",
+						Balance: decimal.NewFromFloat(123),
+					},
+					{
+						Name:    "Assets",
+						Balance: decimal.NewFromFloat(-123),
+					},
+				},
+			},
+		},
+		nil,
+	},
 }
 
 func TestParseLedger(t *testing.T) {
@@ -639,6 +721,47 @@ account endofledger`)
 
 	if len(trans) < 1 || len(errors) < 1 {
 		t.Error("async parse failed")
+	}
+}
+
+func TestParseLedgerAsyncBalanceAfterError(t *testing.T) {
+	tc, ec := ParseLedgerAsync(bytes.NewBufferString(`1970/01/01 Unbalanced
+	Expenses     10
+	Assets       -5 ; comment
+
+1970/01/02 Payee
+	Expenses     3
+	Assets
+`))
+
+	var errors []error
+	done := make(chan struct{})
+	go func() {
+		for e := range ec {
+			if e != nil {
+				errors = append(errors, e)
+			}
+		}
+		close(done)
+	}()
+
+	var trans []*Transaction
+	for t := range tc {
+		trans = append(trans, t)
+	}
+	<-done
+
+	if len(errors) != 1 {
+		t.Errorf("expected only the first transaction to fail, got %v", errors)
+	}
+	if len(trans) != 1 {
+		t.Fatalf("expected 1 transaction, got %d", len(trans))
+	}
+	if got := trans[0].AccountChanges[1].Comment; got != "" {
+		t.Errorf("expected no comment, got %s", got)
+	}
+	if got := trans[0].AccountChanges[1].Balance; got.Cmp(decimal.NewFromInt(-3)) != 0 {
+		t.Errorf("expected -3.00, got %s", got.StringFixedBank())
 	}
 }
 

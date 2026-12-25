@@ -232,36 +232,43 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 
 	transBal := decimal.Zero
 	var numEmpty int
+	var numOmitted int
 	var emptyAccIndex int
 	var accIndex int
 
 	for lp.scanner.Scan() {
 		trimmedLine := strings.TrimRightFunc(lp.scanner.Text(), unicode.IsSpace)
 
+		var currentComment string
 		// handle comments
 		if commentIdx := strings.Index(trimmedLine, ";"); commentIdx >= 0 {
-			currentComment := trimmedLine[commentIdx:]
+			currentComment = trimmedLine[commentIdx:]
 			trimmedLine = trimmedLine[:commentIdx]
 			trimmedLine = strings.TrimSpace(trimmedLine)
 			if len(trimmedLine) == 0 {
 				lp.comments = append(lp.comments, currentComment)
 				continue
 			}
-			lp.postings[lp.cpIdx+accIndex].Comment = currentComment
 		}
 
 		if len(trimmedLine) == 0 {
 			break
 		}
 
+		// a transaction with an error can leave its postings behind
+		lp.postings[lp.cpIdx+accIndex] = Account{Comment: currentComment}
+
+		omitted := true
 		if iSpace := strings.LastIndexFunc(trimmedLine, unicode.IsSpace); iSpace >= 0 {
 			if decbal, derr := decimal.NewFromString(trimmedLine[iSpace+1:]); derr == nil {
 				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine[:iSpace])
 				lp.postings[lp.cpIdx+accIndex].Balance = decbal
+				omitted = false
 			} else if iParen := strings.Index(trimmedLine, "("); iParen >= 0 {
 				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine[:iParen])
 				f, _ := compute.Evaluate(trimmedLine[iParen+1 : len(trimmedLine)-1])
 				lp.postings[lp.cpIdx+accIndex].Balance = decimal.NewFromFloat(f)
+				omitted = false
 			} else {
 				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine)
 			}
@@ -269,7 +276,14 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 			lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine)
 		}
 
-		if lp.postings[lp.cpIdx+accIndex].Balance.IsZero() {
+		if omitted {
+			// an omitted amount takes the remaining balance before a written zero
+			if numOmitted == 0 {
+				numEmpty = 0
+			}
+			numOmitted++
+		}
+		if omitted || (numOmitted == 0 && lp.postings[lp.cpIdx+accIndex].Balance.IsZero()) {
 			numEmpty++
 			emptyAccIndex = accIndex
 		}
