@@ -66,6 +66,92 @@ func TestLeaderboardAccounts(t *testing.T) {
 	}
 }
 
+func TestLeaderboardIncome(t *testing.T) {
+	oldFile, oldConfig := ledgerFilePath, reportConfigData
+	defer func() { ledgerFilePath, reportConfigData = oldFile, oldConfig }()
+
+	calc := func(name, operation, account string) []calculatedAccount {
+		return []calculatedAccount{{Name: name, AccountOperations: []accountOp{{Name: account, Operation: operation}}}}
+	}
+
+	tests := []struct {
+		name     string
+		accounts []string
+		calc     []calculatedAccount
+		postings string
+		want     []string
+	}{
+		{"income", []string{"Income:*"}, nil,
+			"    Income:Bonus  -1000\n    Income:Salary  -5000\n",
+			[]string{"Salary 5000 (100%)", "Bonus 1000 (20%)"}},
+		{"income total", []string{"Income"}, nil,
+			"    Income:Bonus  -1000\n    Income:Salary  -5000\n",
+			[]string{"Income 6000 (100%)"}},
+		{"account matched twice", []string{"Income:*", "Income:Salary"}, nil,
+			"    Income:Salary  -5000\n",
+			[]string{"Salary 5000 (100%)", "Salary 5000 (100%)"}},
+		{"loss is not income", []string{"Income:*"}, nil,
+			"    Income:Salary  -5000\n    Income:Trading  300\n",
+			[]string{"Salary 5000 (100%)"}},
+		{"income and expenses", []string{"Income", "Expenses"}, nil,
+			"    Income:Salary  -5000\n    Expenses:Rent  2000\n",
+			[]string{"Income 5000 (100%)", "Expenses 2000 (40%)"}},
+		{"refund is not spending", []string{"Expenses:*"}, nil,
+			"    Expenses:Rent  500\n    Expenses:Food  300\n    Expenses:Travel  -800\n",
+			[]string{"Rent 500 (100%)", "Food 300 (60%)"}},
+		{"only a refund", []string{"Expenses:*"}, nil,
+			"    Expenses:Travel  -200\n", nil},
+		{"assets and liabilities", []string{"Assets:Savings", "Liabilities"}, nil,
+			"    Assets:Savings  500\n    Liabilities:Visa  -2000\n",
+			[]string{"Savings 500 (100%)"}},
+		{"other account starting with Income", []string{"IncomeTax"}, nil,
+			"    IncomeTax  700\n",
+			[]string{"IncomeTax 700 (100%)"}},
+		{"calculated account named Income", nil, calc("Income", "+", "Income:Salary"),
+			"    Income:Salary  -5000\n",
+			[]string{"Income 5000 (100%)"}},
+		{"calculated deficit", nil, calc("Savings", "-", "Expenses"),
+			"    Expenses:Rent  500\n", nil},
+		{"all zero", []string{"Income:*"}, nil,
+			"    Income:Salary  -5000\n    Income:Salary  5000\n", nil},
+	}
+
+	tags := regexp.MustCompile(`<[^>]+>`)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reportConfigData = reportConfigStruct{Reports: []reportConfig{{
+				Name: "test", Chart: "leaderboard", DateRange: "all time",
+				Accounts: tc.accounts, CalculatedAccounts: tc.calc,
+			}}}
+			ledgerFilePath = filepath.Join(t.TempDir(), "test.ledger")
+			journal := "2020/01/02 Payee\n" + tc.postings + "    Assets:Bank\n"
+			if err := os.WriteFile(ledgerFilePath, []byte(journal), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			req := httptest.NewRequest("GET", "/report/test", http.NoBody)
+			req.SetPathValue("reportName", "test")
+			rec := httptest.NewRecorder()
+			reportHandler(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+
+			_, body, _ := strings.Cut(rec.Body.String(), "<tbody>")
+			body, _, _ = strings.Cut(body, "</tbody>")
+			var got []string
+			for _, row := range strings.Split(body, "</tr>") {
+				if text := strings.Fields(tags.ReplaceAllString(row, " ")); len(text) > 0 {
+					got = append(got, strings.Join(text, " "))
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCalculatedAccountOtherAccount(t *testing.T) {
 	oldFile, oldConfig := ledgerFilePath, reportConfigData
 	defer func() { ledgerFilePath, reportConfigData = oldFile, oldConfig }()
