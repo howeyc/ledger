@@ -66,7 +66,7 @@ func TestLeaderboardAccounts(t *testing.T) {
 	}
 }
 
-func TestLeaderboardIncome(t *testing.T) {
+func TestLeaderboardAmountsArePositive(t *testing.T) {
 	oldFile, oldConfig := ledgerFilePath, reportConfigData
 	defer func() { ledgerFilePath, reportConfigData = oldFile, oldConfig }()
 
@@ -90,28 +90,27 @@ func TestLeaderboardIncome(t *testing.T) {
 		{"account matched twice", []string{"Income:*", "Income:Salary"}, nil,
 			"    Income:Salary  -5000\n",
 			[]string{"Salary 5000 (100%)", "Salary 5000 (100%)"}},
-		{"loss is not income", []string{"Income:*"}, nil,
+		{"income and a loss", []string{"Income:*"}, nil,
 			"    Income:Salary  -5000\n    Income:Trading  300\n",
-			[]string{"Salary 5000 (100%)"}},
+			[]string{"Salary 5000 (100%)", "Trading 300 (6%)"}},
 		{"income and expenses", []string{"Income", "Expenses"}, nil,
 			"    Income:Salary  -5000\n    Expenses:Rent  2000\n",
 			[]string{"Income 5000 (100%)", "Expenses 2000 (40%)"}},
-		{"refund is not spending", []string{"Expenses:*"}, nil,
+		{"expenses and a refund", []string{"Expenses:*"}, nil,
 			"    Expenses:Rent  500\n    Expenses:Food  300\n    Expenses:Travel  -800\n",
-			[]string{"Rent 500 (100%)", "Food 300 (60%)"}},
+			[]string{"Travel 800 (100%)", "Rent 500 (62%)", "Food 300 (37%)"}},
 		{"only a refund", []string{"Expenses:*"}, nil,
-			"    Expenses:Travel  -200\n", nil},
+			"    Expenses:Travel  -200\n",
+			[]string{"Travel 200 (100%)"}},
 		{"assets and liabilities", []string{"Assets:Savings", "Liabilities"}, nil,
 			"    Assets:Savings  500\n    Liabilities:Visa  -2000\n",
-			[]string{"Savings 500 (100%)"}},
-		{"other account starting with Income", []string{"IncomeTax"}, nil,
-			"    IncomeTax  700\n",
-			[]string{"IncomeTax 700 (100%)"}},
+			[]string{"Liabilities 2000 (100%)", "Savings 500 (25%)"}},
 		{"calculated account named Income", nil, calc("Income", "+", "Income:Salary"),
 			"    Income:Salary  -5000\n",
 			[]string{"Income 5000 (100%)"}},
 		{"calculated deficit", nil, calc("Savings", "-", "Expenses"),
-			"    Expenses:Rent  500\n", nil},
+			"    Expenses:Rent  500\n",
+			[]string{"Savings 500 (100%)"}},
 		{"all zero", []string{"Income:*"}, nil,
 			"    Income:Salary  -5000\n    Income:Salary  5000\n", nil},
 	}

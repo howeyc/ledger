@@ -277,12 +277,7 @@ func reportHandler(w http.ResponseWriter, r *http.Request) {
 
 		for _, account := range reportSummaryAccounts {
 			accName := account.Name
-			value := account.Balance
-			// Income is negative in the ledger. Calculated accounts are not
-			// in balances and already have the sign they should be shown with.
-			if strings.HasPrefix(accName+":", "Income:") && slices.Contains(balances, account) {
-				value = value.Neg()
-			}
+			value := account.Balance.Abs()
 			values = append(values, lbAccount{Name: accName, Balance: value})
 
 			if maxValue.Cmp(value) < 0 {
