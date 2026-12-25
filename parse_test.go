@@ -643,23 +643,8 @@ account Assets
 	Expense/test  123
 	Assets        0
 `,
-		[]*Transaction{
-			{
-				Payee: "Payee",
-				Date:  time.Unix(0, 0).UTC(),
-				AccountChanges: []Account{
-					{
-						Name:    "Expense/test",
-						Balance: decimal.NewFromFloat(123),
-					},
-					{
-						Name:    "Assets",
-						Balance: decimal.NewFromFloat(-123),
-					},
-				},
-			},
-		},
 		nil,
+		errors.New(":3: unable to parse transaction: unable to balance transaction: no empty account to place extra balance"),
 	},
 }
 

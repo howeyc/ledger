@@ -232,7 +232,6 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 
 	transBal := decimal.Zero
 	var numEmpty int
-	var numOmitted int
 	var emptyAccIndex int
 	var accIndex int
 
@@ -258,17 +257,17 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 		// a transaction with an error can leave its postings behind
 		lp.postings[lp.cpIdx+accIndex] = Account{Comment: currentComment}
 
-		omitted := true
+		empty := true
 		if iSpace := strings.LastIndexFunc(trimmedLine, unicode.IsSpace); iSpace >= 0 {
 			if decbal, derr := decimal.NewFromString(trimmedLine[iSpace+1:]); derr == nil {
 				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine[:iSpace])
 				lp.postings[lp.cpIdx+accIndex].Balance = decbal
-				omitted = false
+				empty = false
 			} else if iParen := strings.Index(trimmedLine, "("); iParen >= 0 {
 				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine[:iParen])
 				f, _ := compute.Evaluate(trimmedLine[iParen+1 : len(trimmedLine)-1])
 				lp.postings[lp.cpIdx+accIndex].Balance = decimal.NewFromFloat(f)
-				omitted = false
+				empty = false
 			} else {
 				lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine)
 			}
@@ -276,14 +275,7 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 			lp.postings[lp.cpIdx+accIndex].Name = strings.TrimSpace(trimmedLine)
 		}
 
-		if omitted {
-			// an omitted amount takes the remaining balance before a written zero
-			if numOmitted == 0 {
-				numEmpty = 0
-			}
-			numOmitted++
-		}
-		if omitted || (numOmitted == 0 && lp.postings[lp.cpIdx+accIndex].Balance.IsZero()) {
+		if empty {
 			numEmpty++
 			emptyAccIndex = accIndex
 		}
