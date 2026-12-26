@@ -421,6 +421,18 @@ func BenchmarkNewFromString(b *testing.B) {
 	}
 }
 
+func TestRoundBank(t *testing.T) {
+	for d := Decimal(-3000); d <= 3000; d++ {
+		want, err := NewFromString(d.StringFixedBank())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.RoundBank(); got != want {
+			t.Errorf("RoundBank(%d): got %d, want %d", int64(d), int64(got), int64(want))
+		}
+	}
+}
+
 func BenchmarkStringFixedBank(b *testing.B) {
 	var numbers [1000]Decimal
 	for i := range len(numbers) {

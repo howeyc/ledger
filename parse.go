@@ -335,6 +335,11 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 		}
 	}
 
+	// Amounts are printed with two decimals, and have to balance there as well.
+	if cents := centsBalance(lp.postings[lp.cpIdx : lp.cpIdx+accIndex]); !cents.IsZero() {
+		return nil, fmt.Errorf("unable to balance transaction: amounts rounded to two decimals add up to %s, not zero", cents.StringFixedBank())
+	}
+
 	lp.transactions[lp.ctIdx].Payee = payeeString
 	lp.transactions[lp.ctIdx].Date = transDate
 	lp.transactions[lp.ctIdx].PayeeComment = payeeComment
@@ -350,4 +355,12 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 	lp.grow()
 
 	return
+}
+
+// centsBalance adds up the balances of postings, each rounded to two decimals.
+func centsBalance(postings []Account) (sum decimal.Decimal) {
+	for i := range postings {
+		sum = sum.Add(postings[i].Balance.RoundBank())
+	}
+	return sum
 }
