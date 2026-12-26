@@ -1,7 +1,6 @@
 package decimal
 
 import (
-	"math"
 	"math/rand"
 	"strings"
 	"testing"
@@ -422,25 +421,14 @@ func BenchmarkNewFromString(b *testing.B) {
 	}
 }
 
-func TestExact(t *testing.T) {
-	tests := map[Decimal]string{
-		0:                      "0.00",
-		1:                      "0.001",
-		-1:                     "-0.001",
-		10:                     "0.01",
-		100:                    "0.10",
-		-1000:                  "-1.00",
-		10005:                  "10.005",
-		-99999:                 "-99.999",
-		1234567890:             "1234567.89",
-		Decimal(math.MaxInt64): "9223372036854775.807",
-		Decimal(math.MinInt64): "-9223372036854775.808",
-	}
-	for d, want := range tests {
-		var buf [24]byte
-		n := d.Exact(buf[:])
-		if got := string(buf[n:]); got != want {
-			t.Errorf("Exact(%d): got %s, want %s", int64(d), got, want)
+func TestRoundBank(t *testing.T) {
+	for d := Decimal(-3000); d <= 3000; d++ {
+		want, err := NewFromString(d.StringFixedBank())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.RoundBank(); got != want {
+			t.Errorf("RoundBank(%d): got %d, want %d", int64(d), int64(got), int64(want))
 		}
 	}
 }

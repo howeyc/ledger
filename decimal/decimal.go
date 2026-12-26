@@ -243,6 +243,26 @@ func fmtInt(buf []byte, v uint64) int {
 	return w
 }
 
+// RoundBank returns d banker rounded to 2 digits after the decimal point, the
+// value that StringFixedBank writes.
+//
+// Example:
+//
+// NewFromFloat(5.455).RoundBank() == NewFromFloat(5.46)
+// NewFromFloat(5.445).RoundBank() == NewFromFloat(5.44)
+func (d Decimal) RoundBank() Decimal {
+	rem := d % 10
+	d -= rem
+	odd := d/10%2 != 0
+	switch {
+	case rem > 5 || (rem == 5 && odd):
+		d += 10
+	case rem < -5 || (rem == -5 && odd):
+		d -= 10
+	}
+	return d
+}
+
 // StringFixedBank returns a banker rounded fixed-point string with 2 digits
 // after the decimal point.
 //
@@ -284,29 +304,6 @@ func (d Decimal) FixedBank(buf []byte) (n int) {
 	}
 
 	return w
-}
-
-// Exact writes a fixed-point string to the end of the passed in byte array,
-// with 2 digits after the decimal point, or 3 if the third one is not zero.
-//
-// Unlike FixedBank it never rounds, so amounts that add up to zero still do so
-// when they are read back.
-func (d Decimal) Exact(buf []byte) (n int) {
-	if d%10 == 0 {
-		return d.FixedBank(buf)
-	}
-
-	u := uint64(d)
-	if d < 0 {
-		u = -u
-	}
-	n, u = fmtFrac(buf, u, precision)
-	n = fmtInt(buf[:n], u)
-	if d < 0 {
-		n--
-		buf[n] = '-'
-	}
-	return n
 }
 
 // StringTruncate returns the whole-number (Int) part of d.

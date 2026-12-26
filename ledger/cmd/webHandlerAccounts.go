@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/howeyc/ledger"
-	"github.com/howeyc/ledger/decimal"
 )
 
 func quickviewHandler(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +59,9 @@ func addTransactionPostHandler(w http.ResponseWriter, r *http.Request) {
 	for i := 1; i < 20; i++ {
 		strAcc := r.FormValue(fmt.Sprintf("transactionAccount%d", i))
 		strAmt := r.FormValue(fmt.Sprintf("transactionAmount%d", i))
+		if strings.TrimSpace(strAcc) != "" {
+			strAmt = amountInCents(strAmt)
+		}
 		accountLines = append(accountLines, strings.Trim(fmt.Sprintf("%s          %s", strAcc, strAmt), " \t"))
 	}
 
@@ -73,16 +75,11 @@ func addTransactionPostHandler(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintln(&tbuf, "")
 		}
 	}
-	form := tbuf.String()
 
 	/* Check valid transaction is created */
 	trans, perr := ledger.ParseLedger(&tbuf)
 	if perr != nil {
 		http.Error(w, perr.Error(), 500)
-		return
-	}
-	if err := balanceInCents(trans, form); err != nil {
-		http.Error(w, err.Error(), 500)
 		return
 	}
 
@@ -117,52 +114,25 @@ func addTransactionPostHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Transaction added!")
 }
 
-// balanceInCents rounds the amounts of the transactions parsed from form to two
-// decimals, and makes sure that they still balance. What is left over
-// after rounding goes to the account without an amount. If there is none, it
-// returns an error.
-func balanceInCents(trans []*ledger.Transaction, form string) error {
-	for ti, t := range trans {
-		rest := decimal.Zero
-		for _, acc := range t.AccountChanges {
-			rest = rest.Sub(roundToCents(acc.Balance))
-		}
-		if rest.IsZero() {
-			roundAmounts(t)
-			continue
-		}
-
-		// Parse again with one more posting. Only the account without an
-		// amount gets another balance.
-		again, err := ledger.ParseLedger(strings.NewReader(form + "    Rounding  " + rest.StringFixedBank() + "\n"))
-		empty := -1
-		if err == nil {
-			for i, acc := range t.AccountChanges {
-				if again[ti].AccountChanges[i].Balance != acc.Balance {
-					empty = i
-				}
+// amountInCents rounds an amount of the form to two decimals, the way
+// WriteTransaction prints it. What is left over after rounding then goes to the
+// account without an amount. Text that is not an amount is returned as it is.
+func amountInCents(amount string) string {
+	value, comment, hasComment := strings.Cut(amount, ";")
+	trans, err := ledger.ParseLedger(strings.NewReader("2006/01/02 Amount\n    Amount  " + value + "\n    Rest\n"))
+	if err != nil || len(trans) != 1 {
+		return amount
+	}
+	for _, acc := range trans[0].AccountChanges {
+		if acc.Name == "Amount" && !acc.Balance.IsZero() {
+			value = acc.Balance.StringFixedBank()
+			if hasComment {
+				value += " ;" + comment
 			}
+			return value
 		}
-		if empty < 0 {
-			return fmt.Errorf("unable to balance transaction: amounts rounded to two decimals add up to %s, not zero", rest.Neg().StringFixedBank())
-		}
-		roundAmounts(t)
-		acc := &t.AccountChanges[empty]
-		acc.Balance = acc.Balance.Add(rest)
 	}
-	return nil
-}
-
-func roundAmounts(t *ledger.Transaction) {
-	for i := range t.AccountChanges {
-		t.AccountChanges[i].Balance = roundToCents(t.AccountChanges[i].Balance)
-	}
-}
-
-// roundToCents rounds d the way the reports print it.
-func roundToCents(d decimal.Decimal) decimal.Decimal {
-	r, _ := decimal.NewFromString(d.StringFixedBank())
-	return r
+	return amount
 }
 
 func addQuickTransactionHandler(w http.ResponseWriter, r *http.Request) {

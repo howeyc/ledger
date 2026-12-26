@@ -49,7 +49,7 @@ func TestAddTransactionAfterLastPosting(t *testing.T) {
 
 func TestAddTransactionInCents(t *testing.T) {
 	const journal = "2026/03/01 Rent\n    Expenses:Rent    500.00\n    Assets:Bank\n\n"
-	const refused = "amounts rounded to two decimals add up to"
+	const refused = "no empty account to place extra balance"
 
 	oldFile := ledgerFilePath
 	defer func() { ledgerFilePath = oldFile }()
@@ -110,6 +110,11 @@ func TestAddTransactionInCents(t *testing.T) {
 			want: "Cash -20.25\nFees 0.01\nFund A 10.12\nFund B 10.12\n",
 		},
 		{
+			name: "three equal shares",
+			form: []string{"Dining", "(100/3)", "Owed:Ann", "(100/3)", "Owed:Ben", "(100/3)", "Visa", ""},
+			want: "Dining 33.33\nOwed:Ann 33.33\nOwed:Ben 33.33\nVisa -99.99\n",
+		},
+		{
 			name: "all filled in and equal in cents",
 			form: []string{"Fund A", "10.126", "Cash", "-10.126"},
 			want: "Cash -10.13\nFund A 10.13\n",
@@ -117,18 +122,18 @@ func TestAddTransactionInCents(t *testing.T) {
 		{
 			name: "all filled in",
 			form: []string{"Fund A", "10.125", "Fund B", "10.125", "Cash", "-20.25"},
-			err:  refused + " -0.01",
+			err:  refused,
 		},
 		{
 			// 10.00 + 0.00 - 10.01
 			name: "all filled in with an amount below half a cent",
 			form: []string{"Fund A", "10.004", "Fees", "0.003", "Cash", "-10.007"},
-			err:  refused + " -0.01",
+			err:  refused,
 		},
 		{
 			name: "two empty accounts",
 			form: []string{"Fund A", "10.125", "Fund B", "10.125", "Cash", "-20.25", "Fees", "", "Tax", ""},
-			err:  refused + " -0.01",
+			err:  "more than one account empty",
 		},
 		{
 			// Written as "4.00 ; a", which is read as an account
