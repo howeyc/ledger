@@ -70,6 +70,7 @@ func portfolioHandler(w http.ResponseWriter, r *http.Request) {
 					sprice = quote.Last
 					sclose = quote.PreviousClose
 				}
+				si.NoPrice = cmp.Or(sprice, sclose) == 0
 				if portfolio.ShowDividends {
 					div := fundAnnualDividends(symbol)
 					si.AnnualDividends = div * shares
@@ -80,9 +81,11 @@ func portfolioHandler(w http.ResponseWriter, r *http.Request) {
 					sprice = quote.Last
 					sclose = quote.PreviousClose
 				}
+				si.NoPrice = cmp.Or(sprice, sclose) == 0
 			case "Cash":
 				sprice = 1
 				sclose = 1
+				cprice = 1
 				si.Shares = si.Cost
 			default:
 				sprice = cprice
@@ -116,40 +119,51 @@ func portfolioHandler(w http.ResponseWriter, r *http.Request) {
 		sectionInfo.Section = si.Section
 		sectionInfo.Type = "Section Total"
 		sectionInfo.Ticker = "zzz"
-		sectionInfo.Cost += si.Cost
-		sectionInfo.MarketValue += si.MarketValue
-		sectionInfo.GainLossOverall += si.GainLossOverall
-		sectionInfo.GainLossDay += si.GainLossDay
-		sectionInfo.AnnualDividends += si.AnnualDividends
-		sectionInfo.AnnualYield = (sectionInfo.AnnualDividends / sectionInfo.MarketValue) * 100
+		for _, total := range []*stockInfo{&sectionInfo, &stotal} {
+			total.Cost += si.Cost
+			total.AnnualDividends += si.AnnualDividends
+			if si.NoPrice {
+				continue
+			}
+			total.MarketValue += si.MarketValue
+			total.GainLossOverall += si.GainLossOverall
+			total.GainLossDay += si.GainLossDay
+			total.pricedDividends += si.AnnualDividends
+		}
 		sectionTotals[si.Section] = sectionInfo
-
-		stotal.Cost += si.Cost
-		stotal.MarketValue += si.MarketValue
-		stotal.GainLossOverall += si.GainLossOverall
-		stotal.GainLossDay += si.GainLossDay
-		stotal.AnnualDividends += si.AnnualDividends
 	}
 	// Day change is relative to the previous close, which is zero until quotes are loaded
 	if prevValue := stotal.MarketValue - stotal.GainLossDay; prevValue != 0 {
 		stotal.PriceChangePctDay = (stotal.GainLossDay / prevValue) * 100.0
 	}
-	stotal.PriceChangePctOverall = (stotal.GainLossOverall / stotal.Cost) * 100.0
-	stotal.AnnualYield = (stotal.AnnualDividends / stotal.MarketValue) * 100
+	// Holdings without a price have a cost, but no gain to compare it with
+	if pricedCost := stotal.MarketValue - stotal.GainLossOverall; pricedCost != 0 {
+		stotal.PriceChangePctOverall = (stotal.GainLossOverall / pricedCost) * 100.0
+	}
+	if stotal.MarketValue != 0 {
+		stotal.AnnualYield = (stotal.pricedDividends / stotal.MarketValue) * 100
+	}
 	pData.Stocks = append(pData.Stocks, stotal)
 
 	for _, sectionInfo := range sectionTotals {
 		if prevValue := sectionInfo.MarketValue - sectionInfo.GainLossDay; prevValue != 0 {
 			sectionInfo.PriceChangePctDay = (sectionInfo.GainLossDay / prevValue) * 100.0
 		}
-		sectionInfo.PriceChangePctOverall = (sectionInfo.GainLossOverall / sectionInfo.Cost) * 100.0
+		if pricedCost := sectionInfo.MarketValue - sectionInfo.GainLossOverall; pricedCost != 0 {
+			sectionInfo.PriceChangePctOverall = (sectionInfo.GainLossOverall / pricedCost) * 100.0
+		}
+		if sectionInfo.MarketValue != 0 {
+			sectionInfo.AnnualYield = (sectionInfo.pricedDividends / sectionInfo.MarketValue) * 100
+		}
 
 		for i, si := range pData.Stocks {
 			if si.Section == sectionInfo.Name {
 				pData.Stocks[i].Weight = (si.MarketValue / sectionInfo.MarketValue) * 100
 			}
 		}
-		sectionInfo.Weight = (sectionInfo.MarketValue / stotal.MarketValue) * 100
+		if stotal.MarketValue != 0 {
+			sectionInfo.Weight = (sectionInfo.MarketValue / stotal.MarketValue) * 100
+		}
 
 		pData.Stocks = append(pData.Stocks, sectionInfo)
 	}

@@ -74,9 +74,11 @@ type gdaxQuote struct {
 	Last          float64 `json:"last,string"`
 }
 
-// https://docs.pro.coinbase.com/
+var coinbaseURL = "https://api.exchange.coinbase.com"
+
+// https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-stats
 func cryptoQuote(symbol string) (quote gdaxQuote, err error) {
-	req, rerr := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://api.pro.coinbase.com/products/"+symbol+"/stats", http.NoBody)
+	req, rerr := http.NewRequestWithContext(context.Background(), http.MethodGet, coinbaseURL+"/products/"+symbol+"/stats", http.NoBody)
 	if rerr != nil {
 		return
 	}
@@ -85,12 +87,15 @@ func cryptoQuote(symbol string) (quote gdaxQuote, err error) {
 		return quote, herr
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return quote, errors.New("Unable to get quote for symbol " + symbol + ": " + resp.Status)
+	}
 	dec := json.NewDecoder(resp.Body)
 	derr := dec.Decode(&quote)
 	if derr != nil {
 		return quote, derr
 	}
-	if quote.Volume == "" {
+	if quote.Volume == "" || quote.Last == 0 {
 		return quote, errors.New("Unable to find data for symbol " + symbol)
 	}
 	return quote, nil

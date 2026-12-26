@@ -55,19 +55,19 @@
           <tr {{if eq .Type "Total"}}class="table-warning"{{end}}{{if eq .Type "Section Total"}}class="table-info"{{end}}>
             <td>{{.Name}}</td>
             <td class="info-overall text-end">{{printf "%.2f" .Cost}}</td>
-            <td class="info-overall text-end">{{printf "%.2f" .MarketValue}}</td>
+            <td class="info-overall text-end">{{if .NoPrice}}-{{else}}{{printf "%.2f" .MarketValue}}{{end}}</td>
             {{if $.ShowWeight}}
-            <td class="info-overall text-end">{{printf "%.2f" .Weight}}</td>
+            <td class="info-overall text-end">{{if .NoPrice}}-{{else}}{{printf "%.2f" .Weight}}{{end}}</td>
             {{end}}
             {{if $.ShowDividends}}
             <td class="info-overall text-end">{{printf "%.2f" .AnnualDividends}}</td>
-            <td class="d-none d-sm-table-cell text-end">{{printf "%.2f" .AnnualYield}}</td>
+            <td class="d-none d-sm-table-cell text-end">{{if .NoPrice}}-{{else}}{{printf "%.2f" .AnnualYield}}{{end}}</td>
             {{end}}
-            <td class="info-day d-none d-sm-table-cell text-end">{{printf "%.2f" .Price}}</td>
-            <td class="info-day d-none d-sm-table-cell text-end"><p {{if gt .PriceChangePctDay 0.0}}class="text-success"{{end}}{{if lt .PriceChangePctDay 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .PriceChangePctDay}}</p></td>
-            <td class="info-day d-none d-sm-table-cell text-end"><p {{if gt .GainLossDay 0.0}}class="text-success"{{end}}{{if lt .GainLossDay 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .GainLossDay}}</p></td>
-            <td class="d-none d-sm-table-cell text-end"><p {{if gt .PriceChangePctOverall 0.0}}class="text-success"{{end}}{{if lt .PriceChangePctOverall 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .PriceChangePctOverall}}</p></td>
-            <td class="info-overall text-end"><p {{if gt .GainLossOverall 0.0}}class="text-success"{{end}}{{if lt .GainLossOverall 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .GainLossOverall}}</p></td>
+            <td class="info-day d-none d-sm-table-cell text-end">{{if .NoPrice}}-{{else}}{{printf "%.2f" .Price}}{{end}}</td>
+            <td class="info-day d-none d-sm-table-cell text-end">{{if .NoPrice}}-{{else}}<p {{if gt .PriceChangePctDay 0.0}}class="text-success"{{end}}{{if lt .PriceChangePctDay 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .PriceChangePctDay}}</p>{{end}}</td>
+            <td class="info-day d-none d-sm-table-cell text-end">{{if .NoPrice}}-{{else}}<p {{if gt .GainLossDay 0.0}}class="text-success"{{end}}{{if lt .GainLossDay 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .GainLossDay}}</p>{{end}}</td>
+            <td class="d-none d-sm-table-cell text-end">{{if .NoPrice}}-{{else}}<p {{if gt .PriceChangePctOverall 0.0}}class="text-success"{{end}}{{if lt .PriceChangePctOverall 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .PriceChangePctOverall}}</p>{{end}}</td>
+            <td class="info-overall text-end">{{if .NoPrice}}-{{else}}<p {{if gt .GainLossOverall 0.0}}class="text-success"{{end}}{{if lt .GainLossOverall 0.0}}class="text-danger"{{end}}>{{printf "%.2f" .GainLossOverall}}</p>{{end}}</td>
           </tr>
           {{end}}
         </tbody>
