@@ -243,6 +243,26 @@ func fmtInt(buf []byte, v uint64) int {
 	return w
 }
 
+// RoundBank returns d banker rounded to 2 digits after the decimal point, the
+// value that StringFixedBank writes.
+//
+// Example:
+//
+// NewFromFloat(5.455).RoundBank() == NewFromFloat(5.46)
+// NewFromFloat(5.445).RoundBank() == NewFromFloat(5.44)
+func (d Decimal) RoundBank() Decimal {
+	rem := d % 10
+	d -= rem
+	odd := d/10%2 != 0
+	switch {
+	case rem > 5 || (rem == 5 && odd):
+		d += 10
+	case rem < -5 || (rem == -5 && odd):
+		d -= 10
+	}
+	return d
+}
+
 // StringFixedBank returns a banker rounded fixed-point string with 2 digits
 // after the decimal point.
 //

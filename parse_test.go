@@ -639,6 +639,27 @@ account Assets
 		nil,
 	},
 	{
+		"unbalanced in cents with omitted amount",
+		`2024/01/05 Dinner
+	Expenses:Dining  (100/3)
+	Owed:Ann         (100/3)
+	Owed:Ben         (100/3)
+	Assets:Cash
+`,
+		nil,
+		errors.New(":5: unable to parse transaction: unable to balance transaction: amounts rounded to two decimals add up to -0.01, not zero"),
+	},
+	{
+		"unbalanced in cents",
+		`1970/01/01 Payee
+	Fund A  10.125
+	Fund B  10.125
+	Cash    -20.25
+`,
+		nil,
+		errors.New(":4: unable to parse transaction: unable to balance transaction: amounts rounded to two decimals add up to -0.01, not zero"),
+	},
+	{
 		"zero without omitted amount",
 		`1970/01/01 Payee
 	Expense/test  123
