@@ -68,6 +68,7 @@ type stockInfo struct {
 	Ticker  string
 	Account string
 	Shares  float64
+	NoPrice bool // no quote, only the cost and dividends are known
 
 	Price                 float64
 	PriceChangeDay        float64
@@ -84,6 +85,7 @@ type stockInfo struct {
 
 	AnnualDividends float64
 	AnnualYield     float64
+	pricedDividends float64 // part of AnnualDividends that AnnualYield is based on
 }
 
 type portfolioStruct struct {
