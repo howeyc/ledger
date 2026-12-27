@@ -726,7 +726,8 @@ func TestParseLedgerManyPostings(t *testing.T) {
 				if want := decimal.NewFromInt(int64(1 - tc.postings)); last.Name != "Assets" || last.Balance != want {
 					t.Fatalf("transaction %d: last posting is %+v", i, last)
 				}
-    })
+			}
+    	})
 	}
 }
 
