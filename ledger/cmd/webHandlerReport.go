@@ -32,21 +32,18 @@ func getAccounts(accountNeedle string, accountsHaystack []*ledger.Account) (resu
 	needleDepth := len(strings.Split(accountNeedle, ":"))
 
 	if before, _, ok := strings.Cut(accountNeedle, "**"); ok {
-		foundAccountNames := make(map[string]*ledger.Account)
 		prefixNeedle := before
+		// Parents of a match, left out even if they are the parent of another parent
+		parents := make(map[string]bool)
 		for _, hay := range accountsHaystack {
-			if strings.HasPrefix(hay.Name, prefixNeedle) {
-				foundAccountNames[hay.Name] = hay
+			if idx := strings.LastIndex(hay.Name, ":"); idx >= 0 && strings.HasPrefix(hay.Name, prefixNeedle) {
+				parents[hay.Name[:idx]] = true
 			}
 		}
-		// Remove any parents
-		for k := range foundAccountNames {
-			kpre := k[:strings.LastIndex(k, ":")]
-			delete(foundAccountNames, kpre)
-		}
-		// Remaining are the results
-		for _, hay := range foundAccountNames {
-			results = append(results, hay)
+		for _, hay := range accountsHaystack {
+			if strings.HasPrefix(hay.Name, prefixNeedle) && !parents[hay.Name] {
+				results = append(results, hay)
+			}
 		}
 	} else if before, _, ok := strings.Cut(accountNeedle, "*"); ok {
 		prefixNeedle := before

@@ -240,6 +240,66 @@ func TestCalculatedAccountOtherAccount(t *testing.T) {
 	}
 }
 
+// "**" finds the accounts without sub accounts. A parent next to them would
+// count its money twice.
+func TestReportAccountsAtFurthestDepth(t *testing.T) {
+	oldFile, oldConfig := ledgerFilePath, reportConfigData
+	defer func() { ledgerFilePath, reportConfigData = oldFile, oldConfig }()
+
+	ledgerFilePath = filepath.Join(t.TempDir(), "test.ledger")
+	journal := `2026/03/01 Cafe
+    Expenses:Food:Out:Lunch    30.00
+    Assets:Bank
+
+2026/03/02 Landlord
+    Expenses:Rent             900.00
+    Assets:Bank
+
+2026/03/03 Bistro
+    Expenses:Food:Out:Dinner   70.00
+    Assets:Bank
+`
+	if err := os.WriteFile(ledgerFilePath, []byte(journal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		account string
+		want    []string
+	}{
+		{"Expenses:**", []string{"All", "Dinner", "Lunch", "Rent"}},
+		{"Expenses:Food:**", []string{"All", "Dinner", "Lunch"}},
+		{"Exp**", []string{"All", "Dinner", "Lunch", "Rent"}}, // also matches Expenses, which has no parent
+		{"**", []string{"All", "Bank", "Dinner", "Lunch", "Rent"}},
+	}
+
+	tab := regexp.MustCompile(`(?s)<button class="nav-link[^>]*>(.*?)</button>`)
+	for _, tc := range tests {
+		t.Run(tc.account, func(t *testing.T) {
+			reportConfigData = reportConfigStruct{Reports: []reportConfig{{
+				Name: "test", Chart: "pie", DateRange: "all time", DateFreq: "Monthly",
+				Accounts: []string{tc.account},
+			}}}
+			// Often enough to notice an answer that changes from one load to the next
+			for range 100 {
+				req := httptest.NewRequest("GET", "/report/test", http.NoBody)
+				req.SetPathValue("reportName", "test")
+				rec := httptest.NewRecorder()
+				reportHandler(rec, req)
+
+				var got []string
+				for _, m := range tab.FindAllStringSubmatch(rec.Body.String(), -1) {
+					got = append(got, html.UnescapeString(strings.TrimSpace(m[1])))
+				}
+				slices.Sort(got)
+				if rec.Code != 200 || !slices.Equal(got, tc.want) {
+					t.Fatalf("status %d, tabs %q, want %q", rec.Code, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // A tab has to list the postings that its amount in the chart is made of.
 func TestReportTabsListOwnPostings(t *testing.T) {
 	oldFile, oldConfig := ledgerFilePath, reportConfigData
