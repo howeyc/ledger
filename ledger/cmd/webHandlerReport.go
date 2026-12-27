@@ -133,11 +133,11 @@ func calcTransaction(calcAccts []calculatedAccount, trans *ledger.Transaction) (
 			include := false
 			accIdx := -1
 			for _, acctOp := range calcAccount.AccountOperations {
-				if strings.HasPrefix(accChange.Name, acctOp.Name) && acctOp.Operation == "+" {
+				if inAccount(accChange.Name, acctOp.Name) && acctOp.Operation == "+" {
 					include = true
 					accIdx = i
 				}
-				if strings.HasPrefix(accChange.Name, acctOp.Name) && acctOp.Operation == "-" {
+				if inAccount(accChange.Name, acctOp.Name) && acctOp.Operation == "-" {
 					include = false
 				}
 			}
