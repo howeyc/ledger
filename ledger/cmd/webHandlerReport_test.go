@@ -353,3 +353,87 @@ func TestReportTabsListOwnPostings(t *testing.T) {
 		}
 	}
 }
+
+// The rows of a calculated account have to add up to its amount in the chart.
+func TestCalculatedAccountRows(t *testing.T) {
+	oldFile, oldConfig := ledgerFilePath, reportConfigData
+	defer func() { ledgerFilePath, reportConfigData = oldFile, oldConfig }()
+
+	ledgerFilePath = filepath.Join(t.TempDir(), "test.ledger")
+	journal := `2026/03/01 Garage
+    Expenses:Car              200.00
+    Assets:Bank
+
+2026/03/02 Gas Station
+    Expenses:Car:Fuel          50.00
+    Assets:Bank
+
+2026/03/03 Insurer
+    Expenses:Car Insurance    600.00
+    Assets:Bank
+
+2026/03/04 Landlord
+    Expenses:Rent             900.00
+    Assets:Bank
+
+2026/03/05 Client Visit
+    Clients:Expenses:Car       70.00
+    Assets:Bank
+`
+	if err := os.WriteFile(ledgerFilePath, []byte(journal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name   string
+		ops    []accountOp
+		amount string
+		rows   string // in the order of the file
+	}{
+		{"parent account", []accountOp{{Name: "Expenses", Operation: "+"}},
+			"1750.00", "200.00 50.00 600.00 900.00"},
+		{"added account", []accountOp{{Name: "Expenses:Car", Operation: "+"}},
+			"250.00", "200.00 50.00"},
+		{"subtracted account", []accountOp{{Name: "Expenses", Operation: "+"}, {Name: "Expenses:Car", Operation: "-"}},
+			"1500.00", "600.00 900.00"},
+		{"two added accounts", []accountOp{{Name: "Expenses:Car", Operation: "+"}, {Name: "Expenses:Car Insurance", Operation: "+"}},
+			"850.00", "200.00 50.00 600.00"},
+	}
+
+	data := regexp.MustCompile(`(?s)label: "Calc".*?data: \[\s*"?([0-9.-]+)"?,?\s*\]`)
+	cell := regexp.MustCompile(`<td class="text-end">([^<]*)</td>`)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reportConfigData = reportConfigStruct{Reports: []reportConfig{{
+				Name: "test", Chart: "bar", DateRange: "all time", DateFreq: "Monthly",
+				CalculatedAccounts: []calculatedAccount{{Name: "Calc", AccountOperations: tc.ops}},
+			}}}
+
+			req := httptest.NewRequest("GET", "/report/test", http.NoBody)
+			req.SetPathValue("reportName", "test")
+			rec := httptest.NewRecorder()
+			reportHandler(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+
+			amount := data.FindStringSubmatch(rec.Body.String())
+			if amount == nil || amount[1] != tc.amount {
+				t.Errorf("chart: got %q, want %q", amount, tc.amount)
+			}
+
+			// The first table is the "All" tab, the second the calculated account
+			panes := strings.Split(rec.Body.String(), `<div class="tab-pane`)[1:]
+			if len(panes) != 2 {
+				t.Fatalf("got %d tables, want 2", len(panes))
+			}
+			var rows []string
+			for _, m := range cell.FindAllStringSubmatch(panes[1], -1) {
+				rows = append(rows, m[1])
+			}
+			if got := strings.Join(rows, " "); got != tc.rows {
+				t.Errorf("rows: got %q, want %q", got, tc.rows)
+			}
+		})
+	}
+}
