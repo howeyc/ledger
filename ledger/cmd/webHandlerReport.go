@@ -243,7 +243,7 @@ func reportHandler(w http.ResponseWriter, r *http.Request) {
 		include := false
 		for _, accChange := range trans.AccountChanges {
 			for _, account := range reportSummaryAccounts {
-				if strings.Contains(accChange.Name, account.Name) {
+				if inAccount(accChange.Name, account.Name) {
 					include = true
 				}
 			}
