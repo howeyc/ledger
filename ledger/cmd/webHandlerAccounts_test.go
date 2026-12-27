@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -185,6 +187,64 @@ func TestAddTransactionInCents(t *testing.T) {
 			}
 			if got.String() != tc.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got.String(), tc.want)
+			}
+		})
+	}
+}
+
+// The accounts page links to the account page, so what is listed there has to add up to the balance of the link.
+func TestAccountPageListsOwnPostings(t *testing.T) {
+	oldFile := ledgerFilePath
+	defer func() { ledgerFilePath = oldFile }()
+	ledgerFilePath = filepath.Join(t.TempDir(), "test.ledger")
+	journal := `2026/03/01 Garage
+    Expenses:Car              200.00
+    Assets:Bank
+
+2026/03/02 Gas Station
+    Expenses:Car:Fuel          50.00
+    Assets:Bank
+
+2026/03/03 Insurer
+    Expenses:Car Insurance    600.00
+    Assets:Bank
+
+2026/03/04 Client Visit
+    Clients:Expenses:Car       70.00
+    Assets:Bank
+`
+	if err := os.WriteFile(ledgerFilePath, []byte(journal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cell := regexp.MustCompile(`<td class="text-end">([^<]*)</td>`)
+	for _, tc := range []struct {
+		account string
+		want    string // amounts in the order of the file
+	}{
+		{"Expenses:Car", "200.00 50.00"}, // 250.00 on the accounts page
+		{"Expenses:Car:Fuel", "50.00"},
+		{"Expenses:Car Insurance", "600.00"},
+		{"Expenses", "200.00 50.00 600.00"},
+		{"Clients", "70.00"},
+		{"Clients:Expenses:Car", "70.00"},
+		{"Assets:Bank", "-200.00 -50.00 -600.00 -70.00"},
+	} {
+		t.Run(tc.account, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/account/name", http.NoBody)
+			req.SetPathValue("accountName", tc.account)
+			rec := httptest.NewRecorder()
+			accountHandler(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+
+			var amounts []string
+			for _, m := range cell.FindAllStringSubmatch(rec.Body.String(), -1) {
+				amounts = append(amounts, m[1])
+			}
+			if got := strings.Join(amounts, " "); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
