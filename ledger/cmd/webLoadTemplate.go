@@ -24,6 +24,12 @@ func lastaccount(acctName string) string {
 	return accounts[len(accounts)-1]
 }
 
+// inAccount reports whether name is the account itself or one of its children,
+// the accounts that make up its balance.
+func inAccount(name, account string) bool {
+	return name == account || strings.HasPrefix(name, account+":")
+}
+
 func qvshortname(accname string) string {
 	for _, qvc := range quickviewConfigData.Accounts {
 		if qvc.Name == accname {
@@ -42,7 +48,7 @@ func loadTemplates(filenames ...string) (*template.Template, error) {
 		"abbrev":      abbrev,
 		"lastaccount": lastaccount,
 		"qvshortname": qvshortname,
-		"substr":      strings.Contains,
+		"inaccount":   inAccount,
 	}
 
 	filenames = append(filenames, "templates/template.common.html")
