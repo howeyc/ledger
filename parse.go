@@ -114,6 +114,15 @@ func (p *parser) grow() {
 	}
 }
 
+// growPostings replaces a full buffer of postings by an empty one, and moves the
+// postings that the current transaction already has there.
+func (p *parser) growPostings(current int) {
+	postings := make([]Account, max(preAllocSize*3, 2*current))
+	copy(postings, p.postings[p.cpIdx:p.cpIdx+current])
+	p.postings = postings
+	p.cpIdx = 0
+}
+
 func parseLedger(filename string, ledgerReader io.Reader, callback func(t []*Transaction, err error) (stop bool)) (stop bool) {
 	var lp parser
 	lp.init()
@@ -273,6 +282,10 @@ func (lp *parser) parseTransaction(dateString, payeeString, payeeComment string)
 
 		if len(trimmedLine) == 0 {
 			break
+		}
+
+		if lp.cpIdx+accIndex == len(lp.postings) {
+			lp.growPostings(accIndex)
 		}
 
 		// a transaction with an error can leave its postings behind

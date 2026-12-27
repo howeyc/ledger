@@ -685,6 +685,49 @@ func TestParseLedger(t *testing.T) {
 	}
 }
 
+func TestParseLedgerManyPostings(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		transactions, postings int
+	}{
+		{"buffer ends within a transaction", preAllocSize*3/45 + 2, 45},
+		{"transaction larger than the buffer", 1, preAllocSize*6 + 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sb strings.Builder
+			for range tc.transactions {
+				sb.WriteString("1970/01/01 Payee\n")
+				for range tc.postings - 1 {
+					sb.WriteString("\tExpenses  1\n")
+				}
+				sb.WriteString("\tAssets\n\n")
+			}
+
+			transactions, err := ParseLedger(strings.NewReader(sb.String()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(transactions) != tc.transactions {
+				t.Fatalf("expected %d transactions, got %d", tc.transactions, len(transactions))
+			}
+			for i, trans := range transactions {
+				if len(trans.AccountChanges) != tc.postings {
+					t.Fatalf("transaction %d: expected %d postings, got %d", i, tc.postings, len(trans.AccountChanges))
+				}
+				for j, acc := range trans.AccountChanges[:tc.postings-1] {
+					if acc.Name != "Expenses" || acc.Balance != decimal.One {
+						t.Fatalf("transaction %d: posting %d is %+v", i, j, acc)
+					}
+				}
+				last := trans.AccountChanges[tc.postings-1]
+				if want := decimal.NewFromInt(int64(1 - tc.postings)); last.Name != "Assets" || last.Balance != want {
+					t.Fatalf("transaction %d: last posting is %+v", i, last)
+				}
+			}
+		})
+	}
+}
+
 func TestParseLedgerAsync(t *testing.T) {
 	buf := bytes.NewBufferString(`; test
 account bam:bam
