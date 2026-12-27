@@ -55,6 +55,11 @@ func (lp *linescanner) Text() string {
 	return line
 }
 
+// Err returns the error that ended scanning early, if any.
+func (lp *linescanner) Err() error {
+	return lp.scanner.Err()
+}
+
 func (lp *linescanner) LineNumber() int {
 	return lp.lineCount
 }

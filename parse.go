@@ -197,6 +197,12 @@ func parseLedger(filename string, ledgerReader io.Reader, callback func(t []*Tra
 			tlist = append(tlist, trans)
 		}
 	}
+	// The rest of the file was not read, so this is not the whole ledger
+	if scanErr := lp.scanner.Err(); scanErr != nil {
+		if callback(nil, fmt.Errorf("%s:%d: unable to read ledger: %w", lp.scanner.Name(), lp.scanner.LineNumber()+1, scanErr)) {
+			return true
+		}
+	}
 	callback(tlist, nil)
 	return false
 }

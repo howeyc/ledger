@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -236,5 +237,119 @@ func TestCalculatedAccountOtherAccount(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A tab has to list the postings that its amount in the chart is made of.
+func TestReportTabsListOwnPostings(t *testing.T) {
+	oldFile, oldConfig := ledgerFilePath, reportConfigData
+	defer func() { ledgerFilePath, reportConfigData = oldFile, oldConfig }()
+
+	ledgerFilePath = filepath.Join(t.TempDir(), "test.ledger")
+	journal := `2026/03/01 Garage
+    Expenses:Car              200.00
+    Assets:Bank
+
+2026/03/02 Gas Station
+    Expenses:Car:Fuel          50.00
+    Assets:Bank
+
+2026/03/03 Insurer
+    Expenses:Car Insurance    600.00
+    Assets:Bank
+
+2026/03/04 Client Visit
+    Clients:Expenses:Car       70.00
+    Assets:Bank
+
+2026/03/05 Supplier
+    Expenses:R&D               80.00
+    Assets:Bank
+
+2026/03/06 University
+    Expenses:R&D Lab           90.00
+    Assets:Bank
+
+2026/03/07 Transfer
+    Assets:Savings             40.00
+    Assets:Bank
+
+2026/03/08 Employer
+    Assets:Bank              2000.00
+    Income:Salary
+`
+	if err := os.WriteFile(ledgerFilePath, []byte(journal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	savings := []calculatedAccount{{Name: "Savings", AccountOperations: []accountOp{
+		{Name: "Income", Operation: "+"}, {Name: "Expenses", Operation: "-"},
+	}}}
+	tests := []struct {
+		name     string
+		accounts []string
+		calc     []calculatedAccount
+		want     map[string]string // amounts by tab label, in the order of the file
+	}{
+		{"accounts at one depth", []string{"Expenses:*"}, nil, map[string]string{
+			"All":           "-200.00 200.00 -50.00 50.00 -600.00 600.00 -80.00 80.00 -90.00 90.00",
+			"Car":           "200.00 50.00", // 250.00 in the chart
+			"Car Insurance": "600.00",
+			"R&D":           "80.00",
+			"R&D Lab":       "90.00",
+		}},
+		{"one account", []string{"Expenses:Car"}, nil, map[string]string{
+			"All": "-200.00 200.00 -50.00 50.00",
+			"Car": "200.00 50.00",
+		}},
+		{"parent and child", []string{"Expenses:Car", "Expenses:Car:Fuel"}, nil, map[string]string{
+			"All":  "-200.00 200.00 -50.00 50.00",
+			"Car":  "200.00 50.00",
+			"Fuel": "50.00",
+		}},
+		{"calculated account", []string{"Income", "Expenses"}, savings, map[string]string{
+			"All":      "-200.00 200.00 -50.00 50.00 -600.00 600.00 -80.00 80.00 -90.00 90.00 2000.00 -2000.00",
+			"Expenses": "200.00 50.00 600.00 80.00 90.00",
+			"Income":   "-2000.00",
+			"Savings":  "-2000.00",
+		}},
+	}
+
+	tab := regexp.MustCompile(`(?s)<button class="nav-link[^>]*>(.*?)</button>`)
+	cell := regexp.MustCompile(`<td class="text-end">([^<]*)</td>`)
+	for _, tc := range tests {
+		for _, chart := range []string{"pie", "leaderboard", "bar", "radar"} {
+			t.Run(tc.name+"/"+chart, func(t *testing.T) {
+				reportConfigData = reportConfigStruct{Reports: []reportConfig{{
+					Name: "test", Chart: chart, DateRange: "all time", DateFreq: "Monthly",
+					Accounts: tc.accounts, CalculatedAccounts: tc.calc,
+				}}}
+
+				req := httptest.NewRequest("GET", "/report/test", http.NoBody)
+				req.SetPathValue("reportName", "test")
+				rec := httptest.NewRecorder()
+				reportHandler(rec, req)
+				if rec.Code != 200 {
+					t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+				}
+
+				names := tab.FindAllStringSubmatch(rec.Body.String(), -1)
+				panes := strings.Split(rec.Body.String(), `<div class="tab-pane`)[1:]
+				if len(names) != len(tc.want) || len(panes) != len(tc.want) {
+					t.Fatalf("got %d tabs and %d tables, want %d", len(names), len(panes), len(tc.want))
+				}
+				for i, pane := range panes {
+					name := html.UnescapeString(strings.TrimSpace(names[i][1]))
+					var amounts []string
+					for _, m := range cell.FindAllStringSubmatch(pane, -1) {
+						amounts = append(amounts, m[1])
+					}
+					want, found := tc.want[name]
+					if got := strings.Join(amounts, " "); !found || got != want {
+						t.Errorf("%s: got %q, want %q", name, got, want)
+					}
+				}
+			})
+		}
 	}
 }
