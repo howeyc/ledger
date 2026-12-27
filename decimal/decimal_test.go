@@ -447,3 +447,25 @@ func BenchmarkStringFixedBank(b *testing.B) {
 		}
 	}
 }
+
+func TestStringFixedBankNegativeZero(t *testing.T) {
+	// Values that round to zero must not keep their sign: "-0.00" in a
+	// balance report looks like a negative amount.
+	for _, input := range []string{"-0.001", "-0.004", "-0.005"} {
+		d, err := NewFromString(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.StringFixedBank(); got != "0.00" {
+			t.Errorf("NewFromString(%q).StringFixedBank() = %q, want %q", input, got, "0.00")
+		}
+	}
+	// A value that rounds away from zero keeps its sign.
+	d, err := NewFromString("-0.015")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.StringFixedBank(); got != "-0.02" {
+		t.Errorf("NewFromString(-0.015).StringFixedBank() = %q, want %q", got, "-0.02")
+	}
+}
