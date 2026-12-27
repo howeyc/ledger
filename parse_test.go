@@ -1,12 +1,15 @@
 package ledger
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/howeyc/ledger/decimal"
@@ -682,6 +685,28 @@ func TestParseLedger(t *testing.T) {
 		if string(exp) != string(got) {
 			t.Errorf("Error(%s): expected \n`%s`, \ngot \n`%s`", tc.name, exp, got)
 		}
+	}
+}
+
+func TestParseLedgerReadError(t *testing.T) {
+	const journal = "1970/01/01 Payee\n\tExpenses  1\n\tAssets\n\n"
+
+	for _, tc := range []struct {
+		name   string
+		reader io.Reader
+		err    string
+	}{
+		{"line too long", strings.NewReader(journal + "; " + strings.Repeat("x", bufio.MaxScanTokenSize) + "\n" + journal),
+			":5: unable to read ledger: bufio.Scanner: token too long"},
+		{"reader fails", io.MultiReader(strings.NewReader(journal), iotest.ErrReader(errors.New("disk on fire"))),
+			":5: unable to read ledger: disk on fire"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseLedger(tc.reader)
+			if err == nil || err.Error() != tc.err {
+				t.Errorf("expected error %q, got %v", tc.err, err)
+			}
+		})
 	}
 }
 
