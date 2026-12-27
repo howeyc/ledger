@@ -263,7 +263,8 @@ func accountHandler(w http.ResponseWriter, r *http.Request) {
 	var pageTrans []*ledger.Transaction
 	for _, tran := range trans {
 		for _, accChange := range tran.AccountChanges {
-			if strings.Contains(accChange.Name, accountName) {
+			// The account and its children, as in its balance
+			if accChange.Name == accountName || strings.HasPrefix(accChange.Name, accountName+":") {
 				pageTrans = append(pageTrans, &ledger.Transaction{
 					Payee:          tran.Payee,
 					Date:           tran.Date,
