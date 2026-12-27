@@ -293,6 +293,10 @@ func (d Decimal) FixedBank(buf []byte) (n int) {
 	if rem > 5 || (rem == 5 && u%2 != 0) {
 		u++
 	}
+	if u == 0 {
+		// Rounded to zero: do not print "-0.00".
+		neg = false
+	}
 
 	// fmt functions from time.Duration
 	w, u = fmtFrac(buf[:w], u, precision-1)
