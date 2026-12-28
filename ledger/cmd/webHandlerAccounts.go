@@ -52,8 +52,22 @@ func quickviewHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func addTransactionPostHandler(w http.ResponseWriter, r *http.Request) {
+	/* Another web site must not add transactions through the user's browser */
+	if err := http.NewCrossOriginProtection().Check(r); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+
 	strDate := r.FormValue("transactionDate")
 	strPayee := r.FormValue("transactionPayee")
+
+	/* A field is one line. More lines could end the transaction and start an "include" */
+	for _, values := range r.Form {
+		if strings.ContainsAny(strings.Join(values, ""), "\r\n") {
+			http.Error(w, "line breaks are not allowed", http.StatusBadRequest)
+			return
+		}
+	}
 
 	var accountLines []string
 	for i := 1; i < 20; i++ {
@@ -70,7 +84,8 @@ func addTransactionPostHandler(w http.ResponseWriter, r *http.Request) {
 	var tbuf bytes.Buffer
 	fmt.Fprintln(&tbuf, date.Format("2006/01/02"), strPayee)
 	for _, accLine := range accountLines {
-		if len(accLine) > 0 {
+		// Not only spaces and tabs: any line that is blank for the parser ends the transaction
+		if strings.TrimSpace(accLine) != "" {
 			fmt.Fprintf(&tbuf, "    %s", accLine)
 			fmt.Fprintln(&tbuf, "")
 		}

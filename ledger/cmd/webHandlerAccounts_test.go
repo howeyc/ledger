@@ -249,3 +249,77 @@ func TestAccountPageListsOwnPostings(t *testing.T) {
 		})
 	}
 }
+
+func TestAddTransactionReadsNoOtherFile(t *testing.T) {
+	const journal = "2026/03/01 Rent\n    Expenses:Rent    500.00\n    Assets:Bank\n\n"
+	const include = "include other.txt"
+
+	oldFile := ledgerFilePath
+	defer func() { ledgerFilePath = oldFile }()
+
+	for _, tc := range []struct {
+		name   string
+		form   map[string]string
+		header map[string]string
+		status int
+	}{
+		{name: "line break in an account", form: map[string]string{"transactionAccount3": "Cash\n\n" + include}, status: 400},
+		{name: "carriage return in an account", form: map[string]string{"transactionAccount3": "Cash\r\r" + include}, status: 400},
+		{name: "line break in an amount", form: map[string]string{"transactionAmount2": "-10\n\n" + include}, status: 400},
+		{name: "line break in a comment", form: map[string]string{"transactionAmount2": "-10 ; a\n\n" + include}, status: 400},
+		{name: "line break in the payee", form: map[string]string{"transactionPayee": "Dinner\n    A  1\n    B\n\n" + include}, status: 400},
+		// Blank for the parser, so these ended the transaction as well. Now the text is an account name
+		{name: "no-break space as an account", form: map[string]string{"transactionAccount3": "\u00a0", "transactionAccount4": include}, status: 200},
+		{name: "vertical tab as an account", form: map[string]string{"transactionAccount3": "\v", "transactionAccount4": include}, status: 200},
+		{name: "no-break space as an amount", form: map[string]string{"transactionAmount3": "\u00a0", "transactionAccount4": include}, status: 200},
+		{name: "another web site", header: map[string]string{"Sec-Fetch-Site": "cross-site"}, status: 403},
+		{name: "another web site in an old browser", header: map[string]string{"Origin": "https://example.org"}, status: 403},
+		{name: "the form itself", header: map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "http://example.com"}, status: 200},
+		{name: "a blank account in between", form: map[string]string{"transactionAccount2": "\u00a0", "transactionAmount2": "", "transactionAccount3": "Cash"}, status: 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			ledgerFilePath = "test.ledger"
+			for name, content := range map[string]string{
+				ledgerFilePath: journal,
+				"other.txt":    "2026/01/01 SECRET\n    Secret:A  1.00\n    Secret:B\n",
+			} {
+				if err := os.WriteFile(name, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			form := url.Values{
+				"transactionDate":     {"2026-03-05"},
+				"transactionPayee":    {"Dinner"},
+				"transactionAccount1": {"Food"},
+				"transactionAmount1":  {"10"},
+				"transactionAccount2": {"Bank"},
+				"transactionAmount2":  {"-10"},
+			}
+			for field, value := range tc.form {
+				form.Set(field, value)
+			}
+			req := httptest.NewRequest("POST", "/addtrans", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			for name, value := range tc.header {
+				req.Header.Set(name, value)
+			}
+			rec := httptest.NewRecorder()
+			addTransactionPostHandler(rec, req)
+			if rec.Code != tc.status {
+				t.Errorf("status %d, want %d: %s", rec.Code, tc.status, rec.Body.String())
+			}
+			written, err := os.ReadFile(ledgerFilePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(strings.ToLower(string(written)+rec.Body.String()), "secret") {
+				t.Errorf("other.txt was read: %s\n%s", rec.Body.String(), written)
+			}
+			if tc.status != 200 && string(written) != journal {
+				t.Errorf("file changed:\n%s", written)
+			}
+		})
+	}
+}
