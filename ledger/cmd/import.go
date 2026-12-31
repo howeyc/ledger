@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -159,7 +160,13 @@ func importCSV(accountSubstring, csvFileName string) {
 		return
 	}
 
-	csvReader := csv.NewReader(csvFileReader)
+	// A UTF-8 byte order mark is not part of the first field
+	csvBuf := bufio.NewReader(csvFileReader)
+	if start, _ := csvBuf.Peek(3); string(start) == "\ufeff" {
+		csvBuf.Discard(3)
+	}
+
+	csvReader := csv.NewReader(csvBuf)
 	csvReader.Comma, _ = utf8.DecodeRuneInString(fieldDelimiter)
 	var csvRecords [][]string
 	var csvLines []int // line in the file where each record starts
@@ -175,6 +182,10 @@ func importCSV(accountSubstring, csvFileName string) {
 		line, _ := csvReader.FieldPos(0)
 		csvRecords = append(csvRecords, record)
 		csvLines = append(csvLines, line)
+	}
+	if len(csvRecords) == 0 {
+		fmt.Println("Unable to find columns required from header field names.")
+		return
 	}
 
 	classifier := trainClassifier(generalLedger, matchingAccount)
