@@ -195,3 +195,42 @@ func Test_importCSV_unreadableLimit(t *testing.T) {
 		t.Errorf("no total in stderr:\n%s", stderr)
 	}
 }
+
+func Test_importCSV_byteOrderMark(t *testing.T) {
+	const bom = "\ufeff"
+	const quoted = `"Date","Description","Amount"
+"01/05/2026","Coffee Bar","4.50"
+`
+	const plain = `Date,Description,Amount
+01/05/2026,Coffee Bar,4.50
+`
+	want, _, _ := runImport(t, plain)
+	if !strings.HasPrefix(want, "2026/01/05 Coffee Bar\n") {
+		t.Fatalf("not imported without a byte order mark:\n%s", want)
+	}
+	const noColumns = "Unable to find columns required from header field names.\n"
+	tests := []struct {
+		name    string
+		csvData string
+		want    string
+	}{
+		{"quoted", quoted, want},
+		{"quoted with mark", bom + quoted, want},
+		{"plain with mark", bom + plain, want},
+		// only the start of the file is special
+		{"mark in a field", strings.Replace(plain, "Coffee", bom+"Coffee", 1), strings.Replace(want, "Coffee", bom+"Coffee", 1)},
+		{"only a mark", bom, noColumns},
+		{"empty", "", noColumns},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdout, stderr, exitCode := runImport(t, tt.csvData)
+			if exitCode != 0 || stderr != "" {
+				t.Fatalf("exit code %d, stderr:\n%s", exitCode, stderr)
+			}
+			if stdout != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", stdout, tt.want)
+			}
+		})
+	}
+}
