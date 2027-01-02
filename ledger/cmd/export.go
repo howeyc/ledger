@@ -49,6 +49,9 @@ func PrintCSV(generalLedger []*ledger.Transaction, filterArr []string) {
 	}
 }
 
+// beancountEscaper escapes the characters that are special inside a beancount string
+var beancountEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
 func PrintBeancount(generalLedger []*ledger.Transaction, filterArr []string) {
 	// no spaces in account names for beancount
 	for i := range generalLedger {
@@ -58,7 +61,22 @@ func PrintBeancount(generalLedger []*ledger.Transaction, filterArr []string) {
 		}
 	}
 
-	accounts := ledger.GetBalances(generalLedger, filterArr)
+	// transactions are printed with all their postings, so every account in them needs an open
+	transactions := make([]*ledger.Transaction, 0, len(generalLedger))
+	for _, trans := range generalLedger {
+		inFilter := len(filterArr) == 0
+		for _, filter := range filterArr {
+			for _, accChange := range trans.AccountChanges {
+				if strings.Contains(accChange.Name, filter) {
+					inFilter = true
+				}
+			}
+		}
+		if inFilter {
+			transactions = append(transactions, trans)
+		}
+	}
+	accounts := ledger.GetBalances(transactions, nil)
 
 	var firstDate time.Time
 	if len(generalLedger) > 0 {
@@ -72,25 +90,15 @@ func PrintBeancount(generalLedger []*ledger.Transaction, filterArr []string) {
 		}
 	}
 
-	for _, trans := range generalLedger {
-		inFilter := len(filterArr) == 0
-		for _, filter := range filterArr {
-			for _, accChange := range trans.AccountChanges {
-				if strings.Contains(accChange.Name, filter) {
-					inFilter = true
-				}
-			}
+	for _, trans := range transactions {
+		for _, comm := range trans.Comments {
+			fmt.Println(comm)
 		}
-		if inFilter {
-			for _, comm := range trans.Comments {
-				fmt.Println(comm)
-			}
-			fmt.Println(trans.Date.Format("2006-01-02"), "*", "\""+trans.Payee+"\"", trans.PayeeComment)
-			for _, acc := range trans.AccountChanges {
-				fmt.Println("   ", acc.Name, "        ", acc.Balance.StringFixedBank(), "USD", acc.Comment)
-			}
-			fmt.Println()
+		fmt.Println(trans.Date.Format("2006-01-02"), "*", "\""+beancountEscaper.Replace(trans.Payee)+"\"", trans.PayeeComment)
+		for _, acc := range trans.AccountChanges {
+			fmt.Println("   ", acc.Name, "        ", acc.Balance.StringFixedBank(), "USD", acc.Comment)
 		}
+		fmt.Println()
 	}
 }
 
