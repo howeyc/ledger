@@ -50,7 +50,8 @@ func printStats(generalLedger []*ledger.Transaction) {
 		cipayees[strings.ToLower(strings.TrimSpace(p))] = struct{}{}
 	}
 
-	days := math.Floor(endDate.Sub(startDate).Hours() / 24)
+	// a ledger with a single date still covers one day
+	days := max(1, math.Floor(endDate.Sub(startDate).Hours()/24))
 
 	fmt.Printf("%-25s : %s to %s (%s)\n", "Time period", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly), durafmt.Parse(endDate.Sub(startDate)).String())
 	fmt.Printf("%-25s : %d\n", "Unique payees", len(cipayees))
